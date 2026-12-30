@@ -99,6 +99,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -929,7 +930,13 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
             .semantics { role = Role.RadioButton }
             .combinedClickable(onClick = onClick, onLongClick = null),
         headlineContent = { Text(label) },
-        trailingContent = { RadioButton(selected = selected, onClick = onClick) }
+        trailingContent = {
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+        }
     )
 }
 
