@@ -1,0 +1,1008 @@
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+
+package com.mindnote.app.ui.screens
+
+import android.content.Context
+import android.net.Uri
+import android.text.format.DateFormat
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Note
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mindnote.app.BuildConfig
+import com.mindnote.app.R
+import com.mindnote.app.data.LanguageMode
+import com.mindnote.app.data.Note
+import com.mindnote.app.data.ThemeMode
+import com.mindnote.app.io.NoteJson
+import com.mindnote.app.io.ShareUtils
+import com.mindnote.app.ui.MindNoteViewModel
+import com.mindnote.app.ui.UiMessage
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+private enum class Destination {
+    HOME,
+    GENERAL,
+    SCHEDULED,
+    SETTINGS
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MindNoteApp(
+    viewModel: MindNoteViewModel,
+    pendingImportUri: Uri?,
+    requestedNoteId: Long?,
+    onConsumeImport: () -> Unit,
+    onConsumeRequestedNote: () -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    onLanguageSelected: (LanguageMode) -> Unit,
+    onShareApp: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onContact: () -> Unit,
+    onRequestNotifications: () -> Unit
+) {
+    val context = LocalContext.current
+    val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
+    var editorNote by remember { mutableStateOf<Note?>(null) }
+    var editorVisible by remember { mutableStateOf(false) }
+    var actionNote by remember { mutableStateOf<Note?>(null) }
+    var deleteCandidate by remember { mutableStateOf<Note?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var languageOpen by remember { mutableStateOf(false) }
+    var aboutOpen by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(requestedNoteId, notes) {
+        if (requestedNoteId != null) {
+            notes.firstOrNull { it.id == requestedNoteId }?.let {
+                editorNote = it
+                editorVisible = true
+                onConsumeRequestedNote()
+            }
+        }
+    }
+
+    val localizedMessage = message?.let {
+        when (it) {
+            UiMessage.SAVED -> stringResource(R.string.message_saved)
+            UiMessage.DELETED -> stringResource(R.string.message_deleted)
+            UiMessage.IMPORTED -> stringResource(R.string.message_imported)
+            UiMessage.EXPORTED -> stringResource(R.string.message_exported)
+            UiMessage.IMPORT_FAILED -> stringResource(R.string.message_import_failed)
+            UiMessage.EXPORT_FAILED -> stringResource(R.string.message_export_failed)
+        }
+    }
+    LaunchedEffect(message, localizedMessage) {
+        if (localizedMessage != null) {
+            scope.launch { snackbarHostState.showSnackbar(localizedMessage) }
+            viewModel.clearMessage()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = stringResource(R.string.more_options)
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        OverflowItem(R.string.about, Icons.Default.Info) {
+                            menuOpen = false
+                            aboutOpen = true
+                        }
+                        OverflowItem(R.string.language, Icons.Default.Language) {
+                            menuOpen = false
+                            languageOpen = true
+                        }
+                        OverflowItem(
+                            R.string.update_app,
+                            Icons.Default.SystemUpdate
+                        ) {
+                            menuOpen = false
+                            onOpenUrl(context.getString(R.string.store_url))
+                        }
+                        OverflowItem(R.string.contact_developers, Icons.Default.Email) {
+                            menuOpen = false
+                            onContact()
+                        }
+                        OverflowItem(R.string.share_app, Icons.Default.Share) {
+                            menuOpen = false
+                            onShareApp()
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                destinationOptions().forEach { item ->
+                    NavigationBarItem(
+                        selected = destination == item.destination,
+                        onClick = { destination = item.destination },
+                        icon = { Icon(item.icon, contentDescription = stringResource(item.label)) },
+                        label = { Text(stringResource(item.label)) }
+                    )
+                }
+            }
+        },
+        floatingActionButton = {
+            if (destination != Destination.SETTINGS) {
+                FloatingActionButton(
+                    onClick = {
+                        editorNote = null
+                        editorVisible = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = stringResource(R.string.add_note)
+                    )
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { innerPadding ->
+        when (destination) {
+            Destination.HOME -> HomeScreen(
+                notes = notes,
+                onOpen = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onLongPress = { actionNote = it },
+                modifier = Modifier.padding(innerPadding)
+            )
+            Destination.GENERAL -> NotesScreen(
+                notes = notes.filterNot { it.isScheduled },
+                onOpen = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onLongPress = { actionNote = it },
+                modifier = Modifier.padding(innerPadding)
+            )
+            Destination.SCHEDULED -> NotesScreen(
+                notes = notes.filter { it.isScheduled }.sortedBy { it.scheduledAt },
+                onOpen = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onLongPress = { actionNote = it },
+                modifier = Modifier.padding(innerPadding)
+            )
+            Destination.SETTINGS -> SettingsScreen(
+                themeMode = themeMode,
+                languageMode = languageMode,
+                onThemeSelected = viewModel::setTheme,
+                onLanguageSelected = onLanguageSelected,
+                onImport = onImport,
+                onExport = onExport,
+                onRequestNotifications = onRequestNotifications,
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+    }
+
+    if (editorVisible) {
+        NoteEditorDialog(
+            note = editorNote,
+            defaultScheduled = destination == Destination.SCHEDULED,
+            onDismiss = { editorVisible = false },
+            onSave = {
+                viewModel.save(it)
+                editorVisible = false
+            }
+        )
+    }
+
+    actionNote?.let { note ->
+        NoteActionSheet(
+            note = note,
+            onDismiss = { actionNote = null },
+            onEdit = {
+                editorNote = note
+                editorVisible = true
+                actionNote = null
+            },
+            onShare = {
+                ShareUtils.shareNote(context, note)
+                actionNote = null
+            },
+            onDelete = {
+                deleteCandidate = note
+                actionNote = null
+            }
+        )
+    }
+
+    deleteCandidate?.let { note ->
+        AlertDialog(
+            onDismissRequest = { deleteCandidate = null },
+            title = { Text(stringResource(R.string.delete_note)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.delete_confirmation,
+                        note.title.ifBlank { stringResource(R.string.untitled_note) }
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.delete(note)
+                    deleteCandidate = null
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCandidate = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (pendingImportUri != null) {
+        AlertDialog(
+            onDismissRequest = onConsumeImport,
+            icon = { Icon(Icons.Default.Upload, contentDescription = null) },
+            title = { Text(stringResource(R.string.import_notes)) },
+            text = { Text(stringResource(R.string.confirm_import)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.importNotes(context, pendingImportUri)
+                    onConsumeImport()
+                }) { Text(stringResource(R.string.import_file)) }
+            },
+            dismissButton = {
+                TextButton(onClick = onConsumeImport) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (languageOpen) {
+        SelectionDialog(
+            title = stringResource(R.string.language),
+            options = listOf(
+                LanguageMode.SYSTEM to stringResource(R.string.system),
+                LanguageMode.ENGLISH to stringResource(R.string.english),
+                LanguageMode.ARABIC to stringResource(R.string.arabic)
+            ),
+            selected = languageMode,
+            onSelect = {
+                languageOpen = false
+                onLanguageSelected(it)
+            },
+            onDismiss = { languageOpen = false }
+        )
+    }
+
+    if (aboutOpen) {
+        AlertDialog(
+            onDismissRequest = { aboutOpen = false },
+            icon = { Icon(Icons.Default.Info, contentDescription = null) },
+            title = { Text(stringResource(R.string.app_name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.about_description))
+                    Text(
+                        stringResource(R.string.version_label, BuildConfig.VERSION_NAME),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        stringResource(R.string.privacy_description),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { aboutOpen = false }) {
+                    Text(stringResource(R.string.dismiss))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun OverflowItem(
+    text: Int,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = { Text(stringResource(text)) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = onClick
+    )
+}
+
+private data class DestinationOption(
+    val destination: Destination,
+    val label: Int,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+)
+
+private fun destinationOptions() = listOf(
+    DestinationOption(Destination.HOME, R.string.home, Icons.Default.Home),
+    DestinationOption(Destination.GENERAL, R.string.general_notes, Icons.AutoMirrored.Filled.Note),
+    DestinationOption(Destination.SCHEDULED, R.string.scheduled_notes, Icons.Default.Schedule),
+    DestinationOption(Destination.SETTINGS, R.string.settings, Icons.Default.Settings)
+)
+
+@Composable
+private fun HomeScreen(
+    notes: List<Note>,
+    onOpen: (Note) -> Unit,
+    onLongPress: (Note) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheduled = notes.filter { it.isScheduled && (it.scheduledAt ?: 0) > System.currentTimeMillis() }
+        .sortedBy { it.scheduledAt }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SummaryCard(
+                    title = pluralStringResource(R.plurals.notes_count, notes.size, notes.size),
+                            icon = Icons.AutoMirrored.Filled.Note,
+                    modifier = Modifier.weight(1f)
+                )
+                SummaryCard(
+                    title = pluralStringResource(R.plurals.scheduled_count, scheduled.size, scheduled.size),
+                    icon = Icons.Default.Notifications,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        item { SectionTitle(stringResource(R.string.upcoming_reminders)) }
+        if (scheduled.isEmpty()) {
+            item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
+        } else {
+            items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
+                NoteCard(it, onOpen, onLongPress)
+            }
+        }
+        item { SectionTitle(stringResource(R.string.recent_notes)) }
+        if (notes.isEmpty()) {
+            item {
+                EmptyState(
+                    stringResource(R.string.empty_notes),
+                    stringResource(R.string.empty_notes_hint)
+                )
+            }
+        } else {
+            items(notes.take(8), key = { "recent-${it.id}" }) {
+                NoteCard(it, onOpen, onLongPress)
+            }
+        }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+@Composable
+private fun SummaryCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.primaryContainer
+    )) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                style = MaterialTheme.typography.titleMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotesScreen(
+    notes: List<Note>,
+    onOpen: (Note) -> Unit,
+    onLongPress: (Note) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (notes.isEmpty()) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState(
+                stringResource(R.string.empty_notes),
+                stringResource(R.string.empty_notes_hint)
+            )
+        }
+        return
+    }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(notes, key = { it.id }) { NoteCard(it, onOpen, onLongPress) }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoteCard(
+    note: Note,
+    onOpen: (Note) -> Unit,
+    onLongPress: (Note) -> Unit
+) {
+    val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { onOpen(note) },
+                onLongClick = { onLongPress(note) }
+            )
+            .semantics {
+                contentDescription = title
+                role = Role.Button
+            }
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (note.content.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    note.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (note.isScheduled && note.scheduledAt != null) {
+                Spacer(Modifier.height(10.dp))
+                AssistChip(
+                    onClick = { onOpen(note) },
+                    label = { Text(formatDateTime(LocalContext.current, note.scheduledAt)) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Schedule,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun EmptyState(title: String, detail: String? = null) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.Note,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(48.dp)
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        detail?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    themeMode: ThemeMode,
+    languageMode: LanguageMode,
+    onThemeSelected: (ThemeMode) -> Unit,
+    onLanguageSelected: (LanguageMode) -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SettingsGroup(stringResource(R.string.theme)) {
+            ChoiceRow(
+                stringResource(R.string.system),
+                selected = themeMode == ThemeMode.SYSTEM,
+                onClick = { onThemeSelected(ThemeMode.SYSTEM) }
+            )
+            ChoiceRow(
+                stringResource(R.string.light),
+                selected = themeMode == ThemeMode.LIGHT,
+                onClick = { onThemeSelected(ThemeMode.LIGHT) }
+            )
+            ChoiceRow(
+                stringResource(R.string.dark),
+                selected = themeMode == ThemeMode.DARK,
+                onClick = { onThemeSelected(ThemeMode.DARK) }
+            )
+        }
+        SettingsGroup(stringResource(R.string.language)) {
+            ChoiceRow(
+                stringResource(R.string.system),
+                selected = languageMode == LanguageMode.SYSTEM,
+                onClick = { onLanguageSelected(LanguageMode.SYSTEM) }
+            )
+            ChoiceRow(
+                stringResource(R.string.english),
+                selected = languageMode == LanguageMode.ENGLISH,
+                onClick = { onLanguageSelected(LanguageMode.ENGLISH) }
+            )
+            ChoiceRow(
+                stringResource(R.string.arabic),
+                selected = languageMode == LanguageMode.ARABIC,
+                onClick = { onLanguageSelected(LanguageMode.ARABIC) }
+            )
+        }
+        SettingsGroup(stringResource(R.string.backup_and_restore)) {
+            SettingsAction(Icons.Default.Upload, stringResource(R.string.import_notes), onImport)
+            SettingsAction(Icons.Default.Download, stringResource(R.string.export_notes), onExport)
+        }
+        SettingsGroup(stringResource(R.string.reminders_channel)) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.notification_access)) },
+                leadingContent = {
+                    Icon(Icons.Default.Notifications, contentDescription = null)
+                },
+                trailingContent = {
+                    OutlinedButton(
+                        onClick = onRequestNotifications,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(stringResource(R.string.enable_notifications)) }
+                }
+            )
+        }
+        SettingsGroup(stringResource(R.string.privacy)) {
+            Text(
+                stringResource(R.string.privacy_description),
+                modifier = Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    Card {
+        Column {
+            Text(
+                title,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { role = Role.RadioButton }
+            .combinedClickable(onClick = onClick, onLongClick = null),
+        headlineContent = { Text(label) },
+        trailingContent = { RadioButton(selected = selected, onClick = onClick) }
+    )
+}
+
+@Composable
+private fun SettingsAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    ListItem(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = null),
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(icon, contentDescription = null) }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoteActionSheet(
+    note: Note,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState()
+    ) {
+        Text(
+            stringResource(R.string.note_actions_for, title),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.titleMedium
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onEdit, onLongClick = null),
+            headlineContent = { Text(stringResource(R.string.edit_note)) },
+            leadingContent = { Icon(Icons.Default.Edit, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onShare, onLongClick = null),
+            headlineContent = { Text(stringResource(R.string.share)) },
+            leadingContent = { Icon(Icons.Default.Share, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onDelete, onLongClick = null),
+            headlineContent = {
+                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+            },
+            leadingContent = {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoteEditorDialog(
+    note: Note?,
+    defaultScheduled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Note) -> Unit
+) {
+    val context = LocalContext.current
+    val existing = note
+    var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
+    var content by rememberSaveable { mutableStateOf(existing?.content.orEmpty()) }
+    var scheduled by rememberSaveable { mutableStateOf(existing?.isScheduled ?: defaultScheduled) }
+    var scheduledAt by rememberSaveable {
+        mutableLongStateOf(
+            existing?.scheduledAt ?: (System.currentTimeMillis() + 60L * 60L * 1000L)
+        )
+    }
+    var datePickerOpen by remember { mutableStateOf(false) }
+    var timePickerOpen by remember { mutableStateOf(false) }
+    var errorRes by remember { mutableStateOf<Int?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (existing == null) R.string.new_note else R.string.edit_note)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(NoteJson.MAX_TITLE_LENGTH) },
+                    label = { Text(stringResource(R.string.note_title)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = content,
+                    onValueChange = {
+                        content = it.take(NoteJson.MAX_CONTENT_LENGTH)
+                        errorRes = null
+                    },
+                    label = { Text(stringResource(R.string.note_content)) },
+                    minLines = 5,
+                    maxLines = 10,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.schedule_reminder))
+                        Text(
+                            formatDateTime(context, scheduledAt),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = scheduled, onCheckedChange = { scheduled = it })
+                }
+                if (scheduled) {
+                    OutlinedButton(
+                        onClick = { datePickerOpen = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.choose_date))
+                    }
+                    OutlinedButton(
+                        onClick = { timePickerOpen = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.Schedule, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.choose_time))
+                    }
+                }
+                errorRes?.let {
+                    Text(
+                        stringResource(it),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                if (title.isBlank() && content.isBlank()) {
+                    errorRes = R.string.required_content
+                } else if (scheduled && scheduledAt <= System.currentTimeMillis()) {
+                    errorRes = R.string.reminder_in_future
+                } else {
+                    val base = existing ?: Note(
+                        title = "",
+                        content = "",
+                        createdAt = 0,
+                        updatedAt = 0
+                    )
+                    onSave(
+                        base.copy(
+                            title = title.trim(),
+                            content = content.trim(),
+                            isScheduled = scheduled,
+                            scheduledAt = if (scheduled) scheduledAt else null
+                        )
+                    )
+                }
+            }) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+
+    if (datePickerOpen) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = scheduledAt)
+        DatePickerDialog(
+            onDismissRequest = { datePickerOpen = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { date ->
+                        scheduledAt = combineLocalDateTime(date, scheduledAt)
+                    }
+                    datePickerOpen = false
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { datePickerOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        ) { DatePicker(state = dateState) }
+    }
+
+    if (timePickerOpen) {
+        val localTime = Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault()).toLocalTime()
+        val timeState = rememberTimePickerState(
+            initialHour = localTime.hour,
+            initialMinute = localTime.minute
+        )
+        AlertDialog(
+            onDismissRequest = { timePickerOpen = false },
+            title = { Text(stringResource(R.string.reminder_time)) },
+            text = { TimePicker(state = timeState) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scheduledAt = withLocalTime(scheduledAt, timeState.hour, timeState.minute)
+                    timePickerOpen = false
+                }) { Text(stringResource(R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { timePickerOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun <T> SelectionDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (value, label) ->
+                    ChoiceRow(label, selected == value) { onSelect(value) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+private fun formatDateTime(context: Context, timestamp: Long): String {
+    val date = DateFormat.getMediumDateFormat(context).format(timestamp)
+    val time = DateFormat.getTimeFormat(context).format(timestamp)
+    return "$date · $time"
+}
+
+private fun combineLocalDateTime(dateInUtc: Long, currentTimestamp: Long): Long {
+    val date = Instant.ofEpochMilli(dateInUtc).atZone(ZoneOffset.UTC).toLocalDate()
+    val current = Instant.ofEpochMilli(currentTimestamp).atZone(ZoneId.systemDefault()).toLocalTime()
+    return date.atTime(current).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+}
+
+private fun withLocalTime(timestamp: Long, hour: Int, minute: Int): Long {
+    val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+    return date
+        .atTime(LocalTime.of(hour, minute))
+        .atZone(ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+}

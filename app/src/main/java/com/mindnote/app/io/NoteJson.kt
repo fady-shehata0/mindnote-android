@@ -1,0 +1,71 @@
+package com.mindnote.app.io
+
+import com.mindnote.app.data.Note
+import org.json.JSONArray
+import org.json.JSONObject
+
+object NoteJson {
+    private const val FORMAT = "mindnote"
+    private const val VERSION = 1
+    const val MAX_IMPORT_BYTES = 5L * 1024L * 1024L
+    private const val MAX_NOTES = 5_000
+
+    fun encode(notes: List<Note>): String {
+        val root = JSONObject()
+            .put("format", FORMAT)
+            .put("version", VERSION)
+            .put("notes", JSONArray().apply {
+                notes.forEach { note ->
+                    put(JSONObject().apply {
+                        put("title", note.title)
+                        put("content", note.content)
+                        put("createdAt", note.createdAt)
+                        put("updatedAt", note.updatedAt)
+                        put("isScheduled", note.isScheduled)
+                        if (note.scheduledAt != null) put("scheduledAt", note.scheduledAt)
+                    })
+                }
+            })
+        return root.toString(2)
+    }
+
+    fun decode(json: String, now: Long): List<Note> {
+        val root = JSONObject(json)
+        require(root.optString("format") == FORMAT) { "Unsupported note format" }
+        require(root.optInt("version") == VERSION) { "Unsupported note version" }
+        val array = root.optJSONArray("notes") ?: throw IllegalArgumentException("Missing notes")
+        require(array.length() in 1..MAX_NOTES) { "Invalid note count" }
+        return buildList {
+            for (index in 0 until array.length()) {
+                val value = array.getJSONObject(index)
+                val title = value.getString("title").take(MAX_TITLE_LENGTH)
+                val content = value.getString("content").take(MAX_CONTENT_LENGTH)
+                require(title.isNotBlank() || content.isNotBlank()) { "Empty note" }
+                val createdAt = value.optLong("createdAt", now).coerceAtLeast(0)
+                val updatedAt = value.optLong("updatedAt", createdAt).coerceAtLeast(createdAt)
+                val scheduledAt = if (value.has("scheduledAt")) {
+                    value.optLong("scheduledAt").takeIf { it > 0 }
+                } else {
+                    null
+                }
+                val isScheduled =
+                    value.optBoolean("isScheduled", false) &&
+                        scheduledAt != null &&
+                        scheduledAt > now
+                add(
+                    Note(
+                        title = title,
+                        content = content,
+                        createdAt = createdAt,
+                        updatedAt = updatedAt,
+                        isScheduled = isScheduled,
+                        scheduledAt = if (isScheduled) scheduledAt else null
+                    )
+                )
+            }
+        }
+    }
+
+    const val MAX_TITLE_LENGTH = 160
+    const val MAX_CONTENT_LENGTH = 100_000
+}

@@ -1,0 +1,22 @@
+package com.mindnote.app.data
+
+import kotlinx.coroutines.flow.Flow
+
+class NoteRepository(private val dao: NoteDao) {
+    val notes: Flow<List<Note>> = dao.observeAll()
+
+    suspend fun save(note: Note): Long = if (note.id == 0L) {
+        dao.insert(note)
+    } else {
+        dao.update(note)
+        note.id
+    }
+
+    suspend fun get(id: Long): Note? = dao.get(id)
+
+    suspend fun delete(note: Note) = dao.delete(note)
+
+    suspend fun pendingReminders(now: Long): List<Note> = dao.pendingReminders(now)
+
+    suspend fun markReminderDelivered(id: Long) = dao.markReminderDelivered(id)
+}

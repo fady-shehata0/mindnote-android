@@ -1,0 +1,17 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "android",
+            "request": "launch",
+            "name": "MindNote: Android Emulator",
+            "appSrcRoot": "${workspaceFolder}/app/src/main",
+            "apkFile": "${workspaceFolder}/app/build/outputs/apk/debug/app-debug.apk",
+            "manifestFile": "${workspaceFolder}/app/src/main/AndroidManifest.xml",
+            "launchActivity": ".MainActivity",
+            "preLaunchTask": "Android: Build and Launch",
+            "targetDevice": "emulator-5554",
+            "postLaunchPause": 1000
+        }
+    ]
+}
