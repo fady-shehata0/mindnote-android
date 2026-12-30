@@ -23,5 +23,7 @@ data class Note(
     val scheduledAt: Long? = null,
     @ColumnInfo(defaultValue = "UTC")
     val scheduledZoneId: String = "UTC",
-    val reminderDelivered: Boolean = false
+    val reminderDelivered: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val isPinned: Boolean = false
 )

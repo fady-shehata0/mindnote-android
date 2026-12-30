@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -96,6 +97,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -279,6 +282,13 @@ fun MindNoteApp(
                     editorVisible = true
                 },
                 onLongPress = { actionNote = it },
+                onEdit = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onShare = { ShareUtils.shareNote(context, it) },
+                onDelete = { deleteCandidate = it },
+                onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
@@ -288,6 +298,13 @@ fun MindNoteApp(
                     editorVisible = true
                 },
                 onLongPress = { actionNote = it },
+                onEdit = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onShare = { ShareUtils.shareNote(context, it) },
+                onDelete = { deleteCandidate = it },
+                onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.SCHEDULED -> NotesScreen(
@@ -297,6 +314,13 @@ fun MindNoteApp(
                     editorVisible = true
                 },
                 onLongPress = { actionNote = it },
+                onEdit = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onShare = { ShareUtils.shareNote(context, it) },
+                onDelete = { deleteCandidate = it },
+                onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.SETTINGS -> SettingsScreen(
@@ -346,6 +370,10 @@ fun MindNoteApp(
             },
             onDelete = {
                 deleteCandidate = note
+                actionNote = null
+            },
+            onTogglePin = {
+                viewModel.togglePinned(note)
                 actionNote = null
             }
         )
@@ -472,6 +500,10 @@ private fun HomeScreen(
     notes: List<Note>,
     onOpen: (Note) -> Unit,
     onLongPress: (Note) -> Unit,
+    onEdit: (Note) -> Unit,
+    onShare: (Note) -> Unit,
+    onDelete: (Note) -> Unit,
+    onTogglePin: (Note) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scheduled = notes.filter { it.isScheduled && (it.scheduledAt ?: 0) > System.currentTimeMillis() }
@@ -500,7 +532,7 @@ private fun HomeScreen(
             item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
         } else {
             items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress)
+                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
             }
         }
         item { SectionTitle(stringResource(R.string.recent_notes)) }
@@ -513,7 +545,7 @@ private fun HomeScreen(
             }
         } else {
             items(notes.take(8), key = { "recent-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress)
+                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
             }
         }
         item { Spacer(Modifier.height(80.dp)) }
@@ -549,6 +581,10 @@ private fun NotesScreen(
     notes: List<Note>,
     onOpen: (Note) -> Unit,
     onLongPress: (Note) -> Unit,
+    onEdit: (Note) -> Unit,
+    onShare: (Note) -> Unit,
+    onDelete: (Note) -> Unit,
+    onTogglePin: (Note) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (notes.isEmpty()) {
@@ -565,7 +601,9 @@ private fun NotesScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(notes, key = { it.id }) { NoteCard(it, onOpen, onLongPress) }
+        items(notes, key = { it.id }) {
+            NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+        }
         item { Spacer(Modifier.height(80.dp)) }
     }
 }
@@ -575,10 +613,18 @@ private fun NotesScreen(
 private fun NoteCard(
     note: Note,
     onOpen: (Note) -> Unit,
-    onLongPress: (Note) -> Unit
+    onLongPress: (Note) -> Unit,
+    onEdit: (Note) -> Unit,
+    onShare: (Note) -> Unit,
+    onDelete: (Note) -> Unit,
+    onTogglePin: (Note) -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
     val reminderState = stringResource(R.string.reminder_scheduled_state)
+    val editLabel = stringResource(R.string.edit_note)
+    val shareLabel = stringResource(R.string.share)
+    val deleteLabel = stringResource(R.string.delete)
+    val pinLabel = stringResource(if (note.isPinned) R.string.unpin_note else R.string.pin_note)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -591,10 +637,43 @@ private fun NoteCard(
                 if (note.isScheduled) {
                     stateDescription = reminderState
                 }
+                customActions = listOf(
+                    CustomAccessibilityAction(editLabel) {
+                        onEdit(note)
+                        true
+                    },
+                    CustomAccessibilityAction(shareLabel) {
+                        onShare(note)
+                        true
+                    },
+                    CustomAccessibilityAction(pinLabel) {
+                        onTogglePin(note)
+                        true
+                    },
+                    CustomAccessibilityAction(deleteLabel) {
+                        onDelete(note)
+                        true
+                    }
+                )
             }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (note.isPinned) {
+                    Icon(
+                        Icons.Default.PushPin,
+                        contentDescription = stringResource(R.string.note_pinned),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             if (note.content.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -876,7 +955,8 @@ private fun NoteActionSheet(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onTogglePin: () -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
     ModalBottomSheet(
@@ -897,6 +977,17 @@ private fun NoteActionSheet(
             modifier = Modifier.combinedClickable(onClick = onShare, onLongClick = null),
             headlineContent = { Text(stringResource(R.string.share)) },
             leadingContent = { Icon(Icons.Default.Share, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onTogglePin, onLongClick = null),
+            headlineContent = {
+                Text(
+                    stringResource(
+                        if (note.isPinned) R.string.unpin_note else R.string.pin_note
+                    )
+                )
+            },
+            leadingContent = { Icon(Icons.Default.PushPin, contentDescription = null) }
         )
         ListItem(
             modifier = Modifier.combinedClickable(onClick = onDelete, onLongClick = null),

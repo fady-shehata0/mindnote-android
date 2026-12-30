@@ -21,6 +21,7 @@ object NoteJson {
                         put("content", note.content)
                         put("createdAt", note.createdAt)
                         put("updatedAt", note.updatedAt)
+                        put("isPinned", note.isPinned)
                         put("isScheduled", note.isScheduled)
                         if (note.scheduledAt != null) put("scheduledAt", note.scheduledAt)
                         if (note.isScheduled) put("scheduledZoneId", note.scheduledZoneId)
@@ -62,7 +63,8 @@ object NoteJson {
                         updatedAt = updatedAt,
                         isScheduled = isScheduled,
                         scheduledAt = if (isScheduled) scheduledAt else null,
-                        scheduledZoneId = scheduledZoneId
+                        scheduledZoneId = scheduledZoneId,
+                        isPinned = value.optBoolean("isPinned", false)
                     )
                 )
             }

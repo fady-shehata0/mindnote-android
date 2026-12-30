@@ -70,6 +70,12 @@ class MindNoteViewModel(
         }
     }
 
+    fun togglePinned(note: Note) {
+        viewModelScope.launch {
+            repository.save(note.copy(isPinned = !note.isPinned))
+        }
+    }
+
     fun setTheme(mode: ThemeMode) {
         app.preferences.themeMode = mode
         _themeMode.value = mode
