@@ -810,6 +810,9 @@ private fun NoteEditorDialog(
             existing?.scheduledAt ?: (System.currentTimeMillis() + 60L * 60L * 1000L)
         )
     }
+    var scheduledZoneId by rememberSaveable {
+        mutableStateOf(existing?.scheduledZoneId ?: ZoneId.systemDefault().id)
+    }
     var datePickerOpen by remember { mutableStateOf(false) }
     var timePickerOpen by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
@@ -905,7 +908,8 @@ private fun NoteEditorDialog(
                             title = title.trim(),
                             content = content.trim(),
                             isScheduled = scheduled,
-                            scheduledAt = if (scheduled) scheduledAt else null
+                            scheduledAt = if (scheduled) scheduledAt else null,
+                            scheduledZoneId = scheduledZoneId
                         )
                     )
                 }
@@ -923,7 +927,7 @@ private fun NoteEditorDialog(
             confirmButton = {
                 TextButton(onClick = {
                     dateState.selectedDateMillis?.let { date ->
-                        scheduledAt = combineLocalDateTime(date, scheduledAt)
+                        scheduledAt = combineLocalDateTime(date, scheduledAt, scheduledZoneId)
                     }
                     datePickerOpen = false
                 }) { Text(stringResource(R.string.save)) }
@@ -937,7 +941,7 @@ private fun NoteEditorDialog(
     }
 
     if (timePickerOpen) {
-        val localTime = Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault()).toLocalTime()
+        val localTime = Instant.ofEpochMilli(scheduledAt).atZone(zoneOrSystem(scheduledZoneId)).toLocalTime()
         val timeState = rememberTimePickerState(
             initialHour = localTime.hour,
             initialMinute = localTime.minute
@@ -948,7 +952,12 @@ private fun NoteEditorDialog(
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(onClick = {
-                    scheduledAt = withLocalTime(scheduledAt, timeState.hour, timeState.minute)
+                    scheduledAt = withLocalTime(
+                        scheduledAt,
+                        timeState.hour,
+                        timeState.minute,
+                        scheduledZoneId
+                    )
                     timePickerOpen = false
                 }) { Text(stringResource(R.string.save)) }
             },
@@ -992,17 +1001,26 @@ private fun formatDateTime(context: Context, timestamp: Long): String {
     return "$date · $time"
 }
 
-private fun combineLocalDateTime(dateInUtc: Long, currentTimestamp: Long): Long {
+private fun combineLocalDateTime(
+    dateInUtc: Long,
+    currentTimestamp: Long,
+    zoneId: String
+): Long {
     val date = Instant.ofEpochMilli(dateInUtc).atZone(ZoneOffset.UTC).toLocalDate()
-    val current = Instant.ofEpochMilli(currentTimestamp).atZone(ZoneId.systemDefault()).toLocalTime()
-    return date.atTime(current).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val zone = zoneOrSystem(zoneId)
+    val current = Instant.ofEpochMilli(currentTimestamp).atZone(zone).toLocalTime()
+    return date.atTime(current).atZone(zone).toInstant().toEpochMilli()
 }
 
-private fun withLocalTime(timestamp: Long, hour: Int, minute: Int): Long {
-    val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+private fun withLocalTime(timestamp: Long, hour: Int, minute: Int, zoneId: String): Long {
+    val zone = zoneOrSystem(zoneId)
+    val date = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
     return date
         .atTime(LocalTime.of(hour, minute))
-        .atZone(ZoneId.systemDefault())
+        .atZone(zone)
         .toInstant()
         .toEpochMilli()
 }
+
+private fun zoneOrSystem(zoneId: String): ZoneId = runCatching { ZoneId.of(zoneId) }
+    .getOrElse { ZoneId.systemDefault() }

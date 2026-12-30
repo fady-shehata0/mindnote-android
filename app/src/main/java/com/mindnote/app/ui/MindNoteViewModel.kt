@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.time.ZoneId
 
 class MindNoteViewModel(
     private val app: MindNoteApplication,
@@ -48,6 +49,9 @@ class MindNoteViewModel(
                 updatedAt = now,
                 isScheduled = validScheduledAt != null,
                 scheduledAt = validScheduledAt,
+                scheduledZoneId = if (validScheduledAt == null) "UTC" else note.scheduledZoneId
+                    .takeIf(ZoneId.getAvailableZoneIds()::contains)
+                    ?: ZoneId.systemDefault().id,
                 reminderDelivered = false
             )
             val id = repository.save(saved)

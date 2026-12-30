@@ -23,6 +23,7 @@ object NoteJson {
                         put("updatedAt", note.updatedAt)
                         put("isScheduled", note.isScheduled)
                         if (note.scheduledAt != null) put("scheduledAt", note.scheduledAt)
+                        if (note.isScheduled) put("scheduledZoneId", note.scheduledZoneId)
                     })
                 }
             })
@@ -52,6 +53,7 @@ object NoteJson {
                     value.optBoolean("isScheduled", false) &&
                         scheduledAt != null &&
                         scheduledAt > now
+                val scheduledZoneId = value.optString("scheduledZoneId", "UTC")
                 add(
                     Note(
                         title = title,
@@ -59,7 +61,8 @@ object NoteJson {
                         createdAt = createdAt,
                         updatedAt = updatedAt,
                         isScheduled = isScheduled,
-                        scheduledAt = if (isScheduled) scheduledAt else null
+                        scheduledAt = if (isScheduled) scheduledAt else null,
+                        scheduledZoneId = scheduledZoneId
                     )
                 )
             }
