@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
@@ -30,6 +31,15 @@ class MindNoteViewModel(
         SharingStarted.WhileSubscribed(5_000),
         emptyList()
     )
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+    val searchResults: StateFlow<List<Note>> = searchQuery
+        .flatMapLatest(repository::search)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
 
     private val _themeMode = MutableStateFlow(app.preferences.themeMode)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -84,6 +94,10 @@ class MindNoteViewModel(
     fun setLanguage(mode: LanguageMode) {
         app.preferences.languageMode = mode
         _languageMode.value = mode
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
     }
 
     fun importNotes(context: Context, uri: Uri) {

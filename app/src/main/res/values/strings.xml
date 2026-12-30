@@ -61,6 +61,8 @@
     <string name="pin_note">Pin note</string>
     <string name="unpin_note">Unpin note</string>
     <string name="note_pinned">Pinned note</string>
+    <string name="search_notes">Search notes</string>
+    <string name="no_search_results">No matching notes</string>
     <string name="about_description">MindNote is a focused, accessible note and reminder app. Your notes stay on your device unless you choose to share or export them.</string>
     <string name="version_label">Version %1$s</string>
     <string name="confirm_import">Import this MindNote file? Notes are validated and added without replacing existing notes.</string>

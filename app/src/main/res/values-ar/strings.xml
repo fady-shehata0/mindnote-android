@@ -61,6 +61,8 @@
     <string name="pin_note">تثبيت الملاحظة</string>
     <string name="unpin_note">إلغاء تثبيت الملاحظة</string>
     <string name="note_pinned">ملاحظة مثبتة</string>
+    <string name="search_notes">البحث في الملاحظات</string>
+    <string name="no_search_results">لا توجد ملاحظات مطابقة</string>
     <string name="about_description">MindNote تطبيق بسيط وسهل الوصول للملاحظات والتنبيهات. تبقى ملاحظاتك على جهازك إلا إذا اخترت مشاركتها أو تصديرها.</string>
     <string name="version_label">الإصدار %1$s</string>
     <string name="confirm_import">هل تريد استيراد ملف MindNote؟ سيتم التحقق من الملاحظات وإضافتها دون استبدال الملاحظات الحالية.</string>

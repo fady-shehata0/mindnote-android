@@ -14,6 +14,13 @@ interface NoteDao {
     fun observeAll(): Flow<List<Note>>
 
     @Query(
+        "SELECT * FROM notes WHERE title LIKE :pattern ESCAPE '\\' " +
+            "OR content LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY isPinned DESC, updatedAt DESC"
+    )
+    fun observeMatching(pattern: String): Flow<List<Note>>
+
+    @Query(
         "SELECT * FROM notes WHERE isScheduled = 1 AND reminderDelivered = 0 " +
             "AND scheduledAt IS NOT NULL AND scheduledAt > :now ORDER BY scheduledAt ASC"
     )

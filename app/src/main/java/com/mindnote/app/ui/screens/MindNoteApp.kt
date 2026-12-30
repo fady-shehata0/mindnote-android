@@ -153,6 +153,8 @@ fun MindNoteApp(
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -278,6 +280,9 @@ fun MindNoteApp(
         when (destination) {
             Destination.HOME -> HomeScreen(
                 notes = notes,
+                displayedNotes = searchResults,
+                searchQuery = searchQuery,
+                onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
                     editorNote = it
                     editorVisible = true
@@ -293,7 +298,9 @@ fun MindNoteApp(
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
-                notes = notes.filterNot { it.isScheduled },
+                notes = searchResults.filterNot { it.isScheduled },
+                searchQuery = searchQuery,
+                onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
                     editorNote = it
                     editorVisible = true
@@ -309,7 +316,9 @@ fun MindNoteApp(
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.SCHEDULED -> NotesScreen(
-                notes = notes.filter { it.isScheduled }.sortedBy { it.scheduledAt },
+                notes = searchResults.filter { it.isScheduled }.sortedBy { it.scheduledAt },
+                searchQuery = searchQuery,
+                onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
                     editorNote = it
                     editorVisible = true
@@ -499,6 +508,9 @@ private fun destinationOptions() = listOf(
 @Composable
 private fun HomeScreen(
     notes: List<Note>,
+    displayedNotes: List<Note>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onOpen: (Note) -> Unit,
     onLongPress: (Note) -> Unit,
     onEdit: (Note) -> Unit,
@@ -507,13 +519,21 @@ private fun HomeScreen(
     onTogglePin: (Note) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scheduled = notes.filter { it.isScheduled && (it.scheduledAt ?: 0) > System.currentTimeMillis() }
+    val scheduled = displayedNotes.filter {
+        it.isScheduled && (it.scheduledAt ?: 0) > System.currentTimeMillis()
+    }
         .sortedBy { it.scheduledAt }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            SearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange
+            )
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         SummaryCard(
@@ -537,15 +557,15 @@ private fun HomeScreen(
             }
         }
         item { SectionTitle(stringResource(R.string.recent_notes)) }
-        if (notes.isEmpty()) {
+        if (displayedNotes.isEmpty()) {
             item {
                 EmptyState(
-                    stringResource(R.string.empty_notes),
-                    stringResource(R.string.empty_notes_hint)
+                    stringResource(if (searchQuery.isBlank()) R.string.empty_notes else R.string.no_search_results),
+                    if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
                 )
             }
         } else {
-            items(notes.take(8), key = { "recent-${it.id}" }) {
+            items(displayedNotes.take(8), key = { "recent-${it.id}" }) {
                 NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
             }
         }
@@ -580,6 +600,8 @@ private fun SummaryCard(
 @Composable
 private fun NotesScreen(
     notes: List<Note>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onOpen: (Note) -> Unit,
     onLongPress: (Note) -> Unit,
     onEdit: (Note) -> Unit,
@@ -589,11 +611,20 @@ private fun NotesScreen(
     modifier: Modifier = Modifier
 ) {
     if (notes.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyState(
-                stringResource(R.string.empty_notes),
-                stringResource(R.string.empty_notes_hint)
+        Column(modifier.fillMaxSize().padding(16.dp)) {
+            SearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange
             )
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    stringResource(
+                        if (searchQuery.isBlank()) R.string.empty_notes
+                        else R.string.no_search_results
+                    ),
+                    if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
+                )
+            }
         }
         return
     }
@@ -602,11 +633,28 @@ private fun NotesScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange
+            )
+        }
         items(notes, key = { it.id }) {
             NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
         }
         item { Spacer(Modifier.height(80.dp)) }
     }
+}
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = { Text(stringResource(R.string.search_notes)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
