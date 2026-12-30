@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.time.ZoneId
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MindNoteViewModel(
     private val app: MindNoteApplication,
     private val repository: NoteRepository = app.repository

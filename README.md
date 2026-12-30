@@ -23,6 +23,7 @@ MindNote تطبيق ملاحظات وتنبيهات أصيل لنظام Android�
 - إضافة الملاحظات وتعديلها وحذفها ومشاركتها.
 - ملاحظات عامة وملاحظات مجدولة وتنبيهات محلية.
 - استيراد وتصدير الملفات بصيغة MindNote.
+- بحث وتثبيت الملاحظات.
 - تخزين محلي باستخدام Room.
 - دعم لقارئات الشاشة وتسميات وصول واضحة وأهداف لمس مناسبة.
 - لا تتطلب صلاحية الإنترنت أو التخزين واسع النطاق.
@@ -72,7 +73,7 @@ $env:JAVA_HOME="C:\Program Files\Microsoft\jdk-21.0.13.103-hotspot"
 - لا توجد صلاحية إنترنت.
 - لا صلاحيات تخزين واسعة.
 - الملاحظات محفوظة محليا، ويصدرها المستخدم أو يشاركها فقط عند اختياره.
-- النسخ الاحتياطي السحابي ونقل البيانات الخارجية معطلان.
+- النسخ الاحتياطي السحابي ونقل الجهاز يشملان قاعدة الملاحظات والإعدادات فقط.
 
 ### التواصل
 
@@ -93,6 +94,7 @@ MindNote is a native Android notes and reminders app built with Kotlin and Jetpa
 - Create, edit, delete, and share notes.
 - General and scheduled notes with local reminders.
 - Import and export using the MindNote file format.
+- Search and pin notes.
 - Local Room database.
 - Screen-reader labels and accessible touch targets.
 - No internet or broad storage permission required.
@@ -141,7 +143,7 @@ It must contain `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. The
 - No internet permission.
 - No broad storage permissions.
 - Notes are stored locally and are exported or shared only by user action.
-- Cloud backup and external device transfer are disabled.
+- Android cloud backup and device transfer include the notes database and settings only.
 
 ### Contact
 
