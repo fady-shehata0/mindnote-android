@@ -67,6 +67,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -88,13 +89,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -156,6 +162,7 @@ fun MindNoteApp(
     var aboutOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val addNoteFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(requestedNoteId, notes) {
         if (requestedNoteId != null) {
@@ -245,6 +252,7 @@ fun MindNoteApp(
                         editorNote = null
                         editorVisible = true
                     },
+                    modifier = Modifier.focusRequester(addNoteFocusRequester),
                     containerColor = MaterialTheme.colorScheme.primary
                 ) {
                     Icon(
@@ -254,7 +262,14 @@ fun MindNoteApp(
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        }
     ) { innerPadding ->
         when (destination) {
             Destination.HOME -> HomeScreen(
@@ -304,10 +319,14 @@ fun MindNoteApp(
         NoteEditorDialog(
             note = editorNote,
             defaultScheduled = destination == Destination.SCHEDULED,
-            onDismiss = { editorVisible = false },
+            onDismiss = {
+                editorVisible = false
+                scope.launch { addNoteFocusRequester.requestFocus() }
+            },
             onSave = {
                 viewModel.save(it)
                 editorVisible = false
+                scope.launch { addNoteFocusRequester.requestFocus() }
             }
         )
     }
@@ -559,6 +578,7 @@ private fun NoteCard(
     onLongPress: (Note) -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
+    val reminderState = stringResource(R.string.reminder_scheduled_state)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -566,9 +586,11 @@ private fun NoteCard(
                 onClick = { onOpen(note) },
                 onLongClick = { onLongPress(note) }
             )
-            .semantics {
-                contentDescription = title
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
+                if (note.isScheduled) {
+                    stateDescription = reminderState
+                }
             }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -603,7 +625,12 @@ private fun NoteCard(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { heading() }
+    )
 }
 
 @Composable
@@ -953,7 +980,17 @@ private fun NoteEditorDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = scheduled, onCheckedChange = { scheduled = it })
+                    Switch(
+                        checked = scheduled,
+                        onCheckedChange = { scheduled = it },
+                        modifier = Modifier.semantics {
+                            stateDescription = if (scheduled) {
+                                context.getString(R.string.reminder_scheduled_state)
+                            } else {
+                                context.getString(R.string.reminder_not_scheduled_state)
+                            }
+                        }
+                    )
                 }
                 if (scheduled) {
                     OutlinedButton(
