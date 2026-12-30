@@ -39,7 +39,7 @@ object NoteJson {
         val root = JSONObject(json)
         require(root.optString("format") == FORMAT) { "Unsupported note format" }
         val schemaVersion = if (root.has("schema_version")) {
-            root.getInt("schema_version")
+            root.optInt("schema_version", -1)
         } else {
             root.optInt("version", -1)
         }
