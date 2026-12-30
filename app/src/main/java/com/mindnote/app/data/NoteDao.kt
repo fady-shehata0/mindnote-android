@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -31,6 +32,10 @@ interface NoteDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(note: Note): Long
+
+    @Transaction
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(notes: List<Note>): List<Long>
 
     @Update
     suspend fun update(note: Note)

@@ -158,6 +158,7 @@ fun MindNoteApp(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -176,6 +177,15 @@ fun MindNoteApp(
                 editorNote = it
                 editorVisible = true
                 onConsumeRequestedNote()
+            }
+
+        }
+    }
+
+    LaunchedEffect(pendingImportUri) {
+        pendingImportUri?.let { uri ->
+            if (!viewModel.prepareImport(context, uri)) {
+                onConsumeImport()
             }
         }
     }
@@ -415,20 +425,34 @@ fun MindNoteApp(
         )
     }
 
-    if (pendingImportUri != null) {
+    if (pendingImportUri != null && preparedImport != null) {
         AlertDialog(
-            onDismissRequest = onConsumeImport,
+            onDismissRequest = {
+                viewModel.clearPreparedImport()
+                onConsumeImport()
+            },
             icon = { Icon(Icons.Default.Upload, contentDescription = null) },
             title = { Text(stringResource(R.string.import_notes)) },
-            text = { Text(stringResource(R.string.confirm_import)) },
+            text = {
+                Text(
+                    pluralStringResource(
+                        R.plurals.confirm_import_count,
+                        preparedImport.orEmpty().size,
+                        preparedImport.orEmpty().size
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.importNotes(context, pendingImportUri)
+                    viewModel.importPreparedNotes()
                     onConsumeImport()
                 }) { Text(stringResource(R.string.import_file)) }
             },
             dismissButton = {
-                TextButton(onClick = onConsumeImport) {
+                TextButton(onClick = {
+                    viewModel.clearPreparedImport()
+                    onConsumeImport()
+                }) {
                     Text(stringResource(R.string.cancel))
                 }
             }

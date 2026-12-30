@@ -91,6 +91,14 @@
         <item quantity="many">%1$d ملاحظة</item>
         <item quantity="other">%1$d ملاحظة</item>
     </plurals>
+    <plurals name="confirm_import_count">
+        <item quantity="zero">هل تريد استيراد هذا الملف؟ لن تضاف أي ملاحظات.</item>
+        <item quantity="one">هل تريد استيراد هذا الملف؟ ستضاف ملاحظة واحدة صالحة دون استبدال الملاحظات الحالية.</item>
+        <item quantity="two">هل تريد استيراد هذا الملف؟ ستضاف ملاحظتان صالحتان دون استبدال الملاحظات الحالية.</item>
+        <item quantity="few">هل تريد استيراد هذا الملف؟ ستضاف %1$d ملاحظات صالحة دون استبدال الملاحظات الحالية.</item>
+        <item quantity="many">هل تريد استيراد هذا الملف؟ ستضاف %1$d ملاحظة صالحة دون استبدال الملاحظات الحالية.</item>
+        <item quantity="other">هل تريد استيراد هذا الملف؟ ستضاف %1$d ملاحظة صالحة دون استبدال الملاحظات الحالية.</item>
+    </plurals>
     <plurals name="scheduled_count">
         <item quantity="zero">لا تنبيهات قادمة</item>
         <item quantity="one">تنبيه واحد قادم</item>

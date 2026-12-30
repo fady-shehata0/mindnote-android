@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.time.ZoneId
 
@@ -49,6 +51,8 @@ class MindNoteViewModel(
 
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
+    private val _preparedImport = MutableStateFlow<List<Note>?>(null)
+    val preparedImport: StateFlow<List<Note>?> = _preparedImport.asStateFlow()
 
     fun save(note: Note) {
         viewModelScope.launch {
@@ -100,9 +104,39 @@ class MindNoteViewModel(
         _searchQuery.value = query
     }
 
-    fun importNotes(context: Context, uri: Uri) {
+    suspend fun prepareImport(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val imported = readImport(context, uri)
+            _preparedImport.value = imported
+            true
+        }.getOrElse {
+            _message.value = UiMessage.IMPORT_FAILED
+            _preparedImport.value = null
+            false
+        }
+    }
+
+    fun importPreparedNotes() {
+        val imported = _preparedImport.value ?: return
         viewModelScope.launch {
             runCatching {
+                repository.saveAll(imported).forEachIndexed { index, id ->
+                    ReminderScheduler.schedule(app, imported[index].copy(id = id))
+                }
+            }.onSuccess {
+                _preparedImport.value = null
+                _message.value = UiMessage.IMPORTED
+            }.onFailure {
+                _message.value = UiMessage.IMPORT_FAILED
+            }
+        }
+    }
+
+    fun clearPreparedImport() {
+        _preparedImport.value = null
+    }
+
+    private fun readImport(context: Context, uri: Uri): List<Note> {
                 val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw IllegalArgumentException("Unreadable file")
                 descriptor.use {
@@ -121,17 +155,7 @@ class MindNoteViewModel(
                     }
                     output.toString(Charsets.UTF_8.name())
                 } ?: throw IllegalArgumentException("Unreadable file")
-                NoteJson.decode(json, System.currentTimeMillis())
-            }.onSuccess { imported ->
-                imported.forEach { note ->
-                    val id = repository.save(note)
-                    ReminderScheduler.schedule(app, note.copy(id = id))
-                }
-                _message.value = UiMessage.IMPORTED
-            }.onFailure {
-                _message.value = UiMessage.IMPORT_FAILED
-            }
-        }
+                return NoteJson.decode(json, System.currentTimeMillis())
     }
 
     fun exportNotes(context: Context, uri: Uri) {

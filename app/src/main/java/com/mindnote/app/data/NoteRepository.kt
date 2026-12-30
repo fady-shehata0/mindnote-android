@@ -17,6 +17,8 @@ class NoteRepository(private val dao: NoteDao) {
         note.id
     }
 
+    suspend fun saveAll(notes: List<Note>): List<Long> = dao.insertAll(notes)
+
     suspend fun get(id: Long): Note? = dao.get(id)
 
     suspend fun delete(note: Note) = dao.delete(note)

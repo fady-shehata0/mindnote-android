@@ -87,6 +87,10 @@
         <item quantity="one">%1$d note</item>
         <item quantity="other">%1$d notes</item>
     </plurals>
+    <plurals name="confirm_import_count">
+        <item quantity="one">Import this MindNote file? One validated note will be added without replacing existing notes.</item>
+        <item quantity="other">Import this MindNote file? %1$d validated notes will be added without replacing existing notes.</item>
+    </plurals>
     <plurals name="scheduled_count">
         <item quantity="one">%1$d upcoming</item>
         <item quantity="other">%1$d upcoming</item>
