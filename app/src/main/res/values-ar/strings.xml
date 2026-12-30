@@ -53,6 +53,9 @@
     <string name="exact_alarm_access">اسمح بالمنبهات الدقيقة لتظهر التذكيرات في الوقت المحدد.</string>
     <string name="enable_exact_alarms">تفعيل التذكيرات الدقيقة</string>
     <string name="permission_enabled">مفعّلة</string>
+    <string name="battery_settings">إعدادات البطارية</string>
+    <string name="battery_settings_description">قد تؤخر بعض الشركات التذكيرات في الخلفية. راجع إعدادات بطارية النظام الخاصة بـ MindNote عند الحاجة.</string>
+    <string name="open_settings">فتح الإعدادات</string>
     <string name="about_description">MindNote تطبيق بسيط وسهل الوصول للملاحظات والتنبيهات. تبقى ملاحظاتك على جهازك إلا إذا اخترت مشاركتها أو تصديرها.</string>
     <string name="version_label">الإصدار %1$s</string>
     <string name="confirm_import">هل تريد استيراد ملف MindNote؟ سيتم التحقق من الملاحظات وإضافتها دون استبدال الملاحظات الحالية.</string>

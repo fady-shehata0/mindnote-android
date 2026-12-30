@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
                     onContact = ::contactDeveloper,
                     onRequestNotifications = ::requestNotificationPermission,
                     onRequestExactAlarms = ::requestExactAlarmPermission,
+                    onOpenBatterySettings = ::openBatterySettings,
                     permissionRevision = permissionRevision
                 )
             }
@@ -128,6 +129,10 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+    }
+
+    private fun openBatterySettings() {
+        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 
     private fun shareApp() {

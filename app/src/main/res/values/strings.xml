@@ -53,6 +53,9 @@
     <string name="exact_alarm_access">Allow exact alarms so reminders appear at the selected time.</string>
     <string name="enable_exact_alarms">Enable exact reminders</string>
     <string name="permission_enabled">Enabled</string>
+    <string name="battery_settings">Battery settings</string>
+    <string name="battery_settings_description">Some device makers can delay reminders in the background. Review the system battery settings for MindNote if needed.</string>
+    <string name="open_settings">Open settings</string>
     <string name="about_description">MindNote is a focused, accessible note and reminder app. Your notes stay on your device unless you choose to share or export them.</string>
     <string name="version_label">Version %1$s</string>
     <string name="confirm_import">Import this MindNote file? Notes are validated and added without replacing existing notes.</string>

@@ -138,6 +138,7 @@ fun MindNoteApp(
     onContact: () -> Unit,
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     permissionRevision: Int
 ) {
     val context = LocalContext.current
@@ -292,6 +293,7 @@ fun MindNoteApp(
                 onExport = onExport,
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
+                onOpenBatterySettings = onOpenBatterySettings,
                 permissionRevision = permissionRevision,
                 modifier = Modifier.padding(innerPadding)
             )
@@ -640,6 +642,7 @@ private fun SettingsScreen(
     onExport: () -> Unit,
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
     permissionRevision: Int,
     modifier: Modifier = Modifier
 ) {
@@ -753,6 +756,17 @@ private fun SettingsScreen(
                             )
                         )
                     }
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.battery_settings)) },
+                supportingContent = { Text(stringResource(R.string.battery_settings_description)) },
+                leadingContent = { Icon(Icons.Default.Settings, contentDescription = null) },
+                trailingContent = {
+                    OutlinedButton(
+                        onClick = onOpenBatterySettings,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(stringResource(R.string.open_settings)) }
                 }
             )
         }
