@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import com.mindnote.app.ui.screens.MindNoteApp
 class MainActivity : AppCompatActivity() {
     private var pendingImportUri by mutableStateOf<Uri?>(null)
     private var requestedNoteId by mutableStateOf<Long?>(null)
+    private var permissionRevision by mutableStateOf(0)
     private lateinit var noteViewModel: MindNoteViewModel
 
     private val importLauncher =
@@ -39,7 +41,14 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            permissionRevision++
+        }
+
+    private val exactAlarmLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            permissionRevision++
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +73,9 @@ class MainActivity : AppCompatActivity() {
                     onShareApp = ::shareApp,
                     onOpenUrl = ::openUrl,
                     onContact = ::contactDeveloper,
-                    onRequestNotifications = ::requestNotificationPermission
+                    onRequestNotifications = ::requestNotificationPermission,
+                    onRequestExactAlarms = ::requestExactAlarmPermission,
+                    permissionRevision = permissionRevision
                 )
             }
         }
@@ -105,6 +116,17 @@ class MainActivity : AppCompatActivity() {
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun requestExactAlarmPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            exactAlarmLauncher.launch(
+                Intent(
+                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    "package:$packageName".toUri()
+                )
+            )
         }
     }
 

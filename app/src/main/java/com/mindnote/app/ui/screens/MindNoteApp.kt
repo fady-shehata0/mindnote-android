@@ -3,7 +3,9 @@
 package com.mindnote.app.ui.screens
 
 import android.content.Context
+import android.app.AlarmManager
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -97,6 +99,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.app.NotificationManagerCompat
 import com.mindnote.app.BuildConfig
 import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
@@ -133,7 +136,9 @@ fun MindNoteApp(
     onShareApp: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onContact: () -> Unit,
-    onRequestNotifications: () -> Unit
+    onRequestNotifications: () -> Unit,
+    onRequestExactAlarms: () -> Unit,
+    permissionRevision: Int
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
@@ -286,6 +291,8 @@ fun MindNoteApp(
                 onImport = onImport,
                 onExport = onExport,
                 onRequestNotifications = onRequestNotifications,
+                onRequestExactAlarms = onRequestExactAlarms,
+                permissionRevision = permissionRevision,
                 modifier = Modifier.padding(innerPadding)
             )
         }
@@ -632,8 +639,20 @@ private fun SettingsScreen(
     onImport: () -> Unit,
     onExport: () -> Unit,
     onRequestNotifications: () -> Unit,
+    onRequestExactAlarms: () -> Unit,
+    permissionRevision: Int,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var notificationRationaleVisible by remember { mutableStateOf(false) }
+    val notificationsEnabled = remember(permissionRevision) {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val exactAlarmsEnabled = remember(permissionRevision) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -681,15 +700,59 @@ private fun SettingsScreen(
         }
         SettingsGroup(stringResource(R.string.reminders_channel)) {
             ListItem(
-                headlineContent = { Text(stringResource(R.string.notification_access)) },
+                headlineContent = { Text(stringResource(R.string.notification_permission)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            if (notificationsEnabled) R.string.permission_enabled
+                            else R.string.notification_access
+                        )
+                    )
+                },
                 leadingContent = {
                     Icon(Icons.Default.Notifications, contentDescription = null)
                 },
                 trailingContent = {
                     OutlinedButton(
-                        onClick = onRequestNotifications,
+                        onClick = { notificationRationaleVisible = true },
+                        enabled = !notificationsEnabled,
                         modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text(stringResource(R.string.enable_notifications)) }
+                    ) {
+                        Text(
+                            stringResource(
+                                if (notificationsEnabled) R.string.permission_enabled
+                                else R.string.enable_notifications
+                            )
+                        )
+                    }
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.exact_alarm_permission)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            if (exactAlarmsEnabled) R.string.permission_enabled
+                            else R.string.exact_alarm_access
+                        )
+                    )
+                },
+                leadingContent = {
+                    Icon(Icons.Default.Schedule, contentDescription = null)
+                },
+                trailingContent = {
+                    OutlinedButton(
+                        onClick = onRequestExactAlarms,
+                        enabled = !exactAlarmsEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            stringResource(
+                                if (exactAlarmsEnabled) R.string.permission_enabled
+                                else R.string.enable_exact_alarms
+                            )
+                        )
+                    }
                 }
             )
         }
@@ -701,6 +764,25 @@ private fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (notificationRationaleVisible) {
+        AlertDialog(
+            onDismissRequest = { notificationRationaleVisible = false },
+            title = { Text(stringResource(R.string.notification_permission)) },
+            text = { Text(stringResource(R.string.notification_permission_rationale)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    notificationRationaleVisible = false
+                    onRequestNotifications()
+                }) { Text(stringResource(R.string.enable_notifications)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { notificationRationaleVisible = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }
 

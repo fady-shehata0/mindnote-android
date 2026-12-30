@@ -47,6 +47,12 @@
     <string name="reminder_body">افتح MindNote لعرض الملاحظة.</string>
     <string name="notification_access">اسمح بصلاحية الإشعارات لتلقي التنبيهات.</string>
     <string name="enable_notifications">تفعيل الإشعارات</string>
+    <string name="notification_permission">صلاحية الإشعارات</string>
+    <string name="notification_permission_rationale">يحتاج MindNote إلى صلاحية الإشعارات لعرض التذكيرات المجدولة. تبقى ملاحظاتك على هذا الجهاز.</string>
+    <string name="exact_alarm_permission">صلاحية التذكير الدقيق</string>
+    <string name="exact_alarm_access">اسمح بالمنبهات الدقيقة لتظهر التذكيرات في الوقت المحدد.</string>
+    <string name="enable_exact_alarms">تفعيل التذكيرات الدقيقة</string>
+    <string name="permission_enabled">مفعّلة</string>
     <string name="about_description">MindNote تطبيق بسيط وسهل الوصول للملاحظات والتنبيهات. تبقى ملاحظاتك على جهازك إلا إذا اخترت مشاركتها أو تصديرها.</string>
     <string name="version_label">الإصدار %1$s</string>
     <string name="confirm_import">هل تريد استيراد ملف MindNote؟ سيتم التحقق من الملاحظات وإضافتها دون استبدال الملاحظات الحالية.</string>
