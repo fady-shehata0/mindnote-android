@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0 — 2026-12-31
+
+### العربية
+
+- تحويل محتوى الملاحظة إلى سطور مستقلة مع Room schema 4.
+- شاشة سطر ثابتة للمطالعة والتعديل والمشاركة والصورة.
+- إضافة وترتيب وحذف وتحديد عدة سطور بإجراءات TalkBack واضحة.
+- إرفاق الصور داخل التطبيق مع وصف وصول واضح وخيار صريح بلا وصف.
+- عرض الصور في شاشة السطر ومشاركتها أو حذفها أو تعديل وصفها.
+- تنظيف الصور اليتيمة تلقائيًا بعد الحذف أو بدء التطبيق.
+- بحث مباشر في نص السطور مع اسم الملاحظة.
+- تصدير schema 3 مع قبول schema 1 و2 و3.
+- 30 اختبار وحدة و4 اختبارات Android.
+- نافذة تواصل مع فادي شحاته تتضمن Facebook وTelegram والبريد.
+
+### English
+
+- Convert note content into independent Room schema 4 lines.
+- Add consistent line details, editing, sharing, and image handling.
+- Add, reorder, delete, and multi-select lines with TalkBack actions.
+- Attach local images with an accessible-description choice.
+- Display, share, remove, and re-describe line images.
+- Remove orphan images after deletion and on startup.
+- Search line text and return the parent note title.
+- Export schema 3 while importing schemas 1, 2, and 3.
+- 30 unit tests and 4 Android tests.
+- Contact Fady Shehata through Facebook, Telegram, or email.
+
 ## 1.1.0 — 2026-12-31
 
 ### العربية

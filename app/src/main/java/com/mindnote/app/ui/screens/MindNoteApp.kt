@@ -189,6 +189,7 @@ fun MindNoteApp(
     var menuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var contactOpen by remember { mutableStateOf(false) }
     var exportWarningOpen by remember { mutableStateOf(false) }
     var openedNote by remember { mutableStateOf<Note?>(null) }
     var selectedLineId by remember { mutableStateOf<Long?>(null) }
@@ -199,6 +200,8 @@ fun MindNoteApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addNoteFocusRequester = remember { FocusRequester() }
+    val developerFacebookUrl = stringResource(R.string.developer_facebook_url)
+    val developerTelegramUrl = stringResource(R.string.developer_telegram_url)
 
     BackHandler(enabled = openedNote != null) {
         if (selectedLineIds.isNotEmpty()) {
@@ -303,7 +306,7 @@ fun MindNoteApp(
                         }
                         OverflowItem(R.string.contact_developers, Icons.Default.Email) {
                             menuOpen = false
-                            onContact()
+                            contactOpen = true
                         }
                         OverflowItem(R.string.share_app, Icons.Default.Share) {
                             menuOpen = false
@@ -721,6 +724,51 @@ fun MindNoteApp(
             }
         )
     }
+
+    if (contactOpen) {
+        ContactDeveloperDialog(
+            onDismiss = { contactOpen = false },
+            onFacebook = {
+                contactOpen = false
+                onOpenUrl(developerFacebookUrl)
+            },
+            onTelegram = {
+                contactOpen = false
+                onOpenUrl(developerTelegramUrl)
+            },
+            onEmail = {
+                contactOpen = false
+                onContact()
+            }
+        )
+    }
+}
+
+@Composable
+private fun ContactDeveloperDialog(
+    onDismiss: () -> Unit,
+    onFacebook: () -> Unit,
+    onTelegram: () -> Unit,
+    onEmail: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Email, contentDescription = null) },
+        title = { Text(stringResource(R.string.contact_developers)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.developer_name))
+                SettingsAction(Icons.Default.Language, stringResource(R.string.contact_facebook), onFacebook)
+                SettingsAction(Icons.Default.Share, stringResource(R.string.contact_telegram), onTelegram)
+                SettingsAction(Icons.Default.Email, stringResource(R.string.contact_email), onEmail)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.dismiss))
+            }
+        }
+    )
 }
 
 @Composable

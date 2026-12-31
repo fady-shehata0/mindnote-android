@@ -110,6 +110,12 @@
     <string name="note_actions_for">إجراءات %1$s</string>
     <string name="dismiss">إغلاق</string>
     <string name="developer_email">fady.shehata.eg@gmail.com</string>
+    <string name="developer_name">فادي شحاته — Fady Shehata</string>
+    <string name="developer_facebook_url">https://www.facebook.com/fady.shehata.eg</string>
+    <string name="developer_telegram_url">https://t.me/fady_shehata</string>
+    <string name="contact_facebook">Facebook — فادي شحاته</string>
+    <string name="contact_telegram">Telegram — fady_shehata</string>
+    <string name="contact_email">البريد — fady.shehata.eg@gmail.com</string>
     <string name="contact_subject">ملاحظات حول MindNote</string>
     <string name="store_url">https://github.com/fady-shehata0/mindnote-android/releases/latest</string>
     <string name="untitled_note">ملاحظة بلا عنوان</string>

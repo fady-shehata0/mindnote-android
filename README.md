@@ -20,7 +20,8 @@ MindNote تطبيق ملاحظات وتنبيهات أصيل لنظام Android�
 
 - واجهة كاملة بالعربية والإنجليزية مع دعم RTL/LTR.
 - مظهر فاتح وداكن وتابع للنظام.
-- إضافة الملاحظات وتعديلها وحذفها ومشاركتها.
+- إضافة الملاحظات وتعديلها وحذفها ومشاركتها كسطور مستقلة.
+- إضافة الصور إلى السطور مع وصف متوافق مع قارئات الشاشة.
 - ملاحظات عامة وملاحظات مجدولة وتنبيهات محلية.
 - استيراد وتصدير الملفات بصيغة MindNote.
 - بحث وتثبيت الملاحظات.
@@ -91,7 +92,8 @@ MindNote is a native Android notes and reminders app built with Kotlin and Jetpa
 
 - Full Arabic and English UI with RTL/LTR support.
 - Light, dark, and system themes.
-- Create, edit, delete, and share notes.
+- Create, edit, delete, and share notes as independent lines.
+- Attach line images with screen-reader descriptions.
 - General and scheduled notes with local reminders.
 - Import and export using the MindNote file format.
 - Search and pin notes.
