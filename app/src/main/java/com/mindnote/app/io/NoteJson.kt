@@ -1,19 +1,23 @@
 package com.mindnote.app.io
 
 import com.mindnote.app.data.Note
+import com.mindnote.app.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 
 object NoteJson {
     private const val FORMAT = "mindnote"
-    private const val VERSION = 1
+    const val SCHEMA_VERSION = 2
+    private const val LEGACY_SCHEMA_VERSION = 1
     const val MAX_IMPORT_BYTES = 5L * 1024L * 1024L
     private const val MAX_NOTES = 5_000
 
     fun encode(notes: List<Note>): String {
         val root = JSONObject()
             .put("format", FORMAT)
-            .put("version", VERSION)
+            .put("schema_version", SCHEMA_VERSION)
+            .put("app_version", BuildConfig.VERSION_NAME)
+            .put("exported_at", System.currentTimeMillis())
             .put("notes", JSONArray().apply {
                 notes.forEach { note ->
                     put(JSONObject().apply {
@@ -21,8 +25,10 @@ object NoteJson {
                         put("content", note.content)
                         put("createdAt", note.createdAt)
                         put("updatedAt", note.updatedAt)
+                        put("isPinned", note.isPinned)
                         put("isScheduled", note.isScheduled)
                         if (note.scheduledAt != null) put("scheduledAt", note.scheduledAt)
+                        if (note.isScheduled) put("scheduledZoneId", note.scheduledZoneId)
                     })
                 }
             })
@@ -32,7 +38,14 @@ object NoteJson {
     fun decode(json: String, now: Long): List<Note> {
         val root = JSONObject(json)
         require(root.optString("format") == FORMAT) { "Unsupported note format" }
-        require(root.optInt("version") == VERSION) { "Unsupported note version" }
+        val schemaVersion = if (root.has("schema_version")) {
+            root.optInt("schema_version", -1)
+        } else {
+            root.optInt("version", -1)
+        }
+        require(schemaVersion in LEGACY_SCHEMA_VERSION..SCHEMA_VERSION) {
+            "Unsupported note schema version: $schemaVersion"
+        }
         val array = root.optJSONArray("notes") ?: throw IllegalArgumentException("Missing notes")
         require(array.length() in 1..MAX_NOTES) { "Invalid note count" }
         return buildList {
@@ -52,6 +65,7 @@ object NoteJson {
                     value.optBoolean("isScheduled", false) &&
                         scheduledAt != null &&
                         scheduledAt > now
+                val scheduledZoneId = value.optString("scheduledZoneId", "UTC")
                 add(
                     Note(
                         title = title,
@@ -59,7 +73,9 @@ object NoteJson {
                         createdAt = createdAt,
                         updatedAt = updatedAt,
                         isScheduled = isScheduled,
-                        scheduledAt = if (isScheduled) scheduledAt else null
+                        scheduledAt = if (isScheduled) scheduledAt else null,
+                        scheduledZoneId = scheduledZoneId,
+                        isPinned = value.optBoolean("isPinned", false)
                     )
                 )
             }

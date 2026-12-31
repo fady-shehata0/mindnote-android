@@ -5,13 +5,21 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
     fun observeAll(): Flow<List<Note>>
+
+    @Query(
+        "SELECT * FROM notes WHERE title LIKE :pattern ESCAPE '\\' " +
+            "OR content LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY isPinned DESC, updatedAt DESC"
+    )
+    fun observeMatching(pattern: String): Flow<List<Note>>
 
     @Query(
         "SELECT * FROM notes WHERE isScheduled = 1 AND reminderDelivered = 0 " +
@@ -24,6 +32,10 @@ interface NoteDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(note: Note): Long
+
+    @Transaction
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(notes: List<Note>): List<Long>
 
     @Update
     suspend fun update(note: Note)

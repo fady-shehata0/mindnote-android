@@ -3,6 +3,7 @@ package com.mindnote.app.data
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.ColumnInfo
 
 @Entity(
     tableName = "notes",
@@ -20,5 +21,9 @@ data class Note(
     val updatedAt: Long,
     val isScheduled: Boolean = false,
     val scheduledAt: Long? = null,
-    val reminderDelivered: Boolean = false
+    @ColumnInfo(defaultValue = "UTC")
+    val scheduledZoneId: String = "UTC",
+    val reminderDelivered: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val isPinned: Boolean = false
 )

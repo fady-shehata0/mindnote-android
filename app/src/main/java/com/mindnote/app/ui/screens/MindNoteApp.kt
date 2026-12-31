@@ -3,7 +3,9 @@
 package com.mindnote.app.ui.screens
 
 import android.content.Context
+import android.app.AlarmManager
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -65,6 +68,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -86,17 +90,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.app.NotificationManagerCompat
 import com.mindnote.app.BuildConfig
 import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
@@ -106,11 +119,10 @@ import com.mindnote.app.io.NoteJson
 import com.mindnote.app.io.ShareUtils
 import com.mindnote.app.ui.MindNoteViewModel
 import com.mindnote.app.ui.UiMessage
+import com.mindnote.app.reminder.ReminderTime
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 
 private enum class Destination {
     HOME,
@@ -133,13 +145,19 @@ fun MindNoteApp(
     onShareApp: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onContact: () -> Unit,
-    onRequestNotifications: () -> Unit
+    onRequestNotifications: () -> Unit,
+    onRequestExactAlarms: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    permissionRevision: Int
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -150,6 +168,7 @@ fun MindNoteApp(
     var aboutOpen by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val addNoteFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(requestedNoteId, notes) {
         if (requestedNoteId != null) {
@@ -157,6 +176,15 @@ fun MindNoteApp(
                 editorNote = it
                 editorVisible = true
                 onConsumeRequestedNote()
+            }
+
+        }
+    }
+
+    LaunchedEffect(pendingImportUri) {
+        pendingImportUri?.let { uri ->
+            if (!viewModel.prepareImport(context, uri)) {
+                onConsumeImport()
             }
         }
     }
@@ -239,6 +267,7 @@ fun MindNoteApp(
                         editorNote = null
                         editorVisible = true
                     },
+                    modifier = Modifier.focusRequester(addNoteFocusRequester),
                     containerColor = MaterialTheme.colorScheme.primary
                 ) {
                     Icon(
@@ -248,34 +277,69 @@ fun MindNoteApp(
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        }
     ) { innerPadding ->
         when (destination) {
             Destination.HOME -> HomeScreen(
                 notes = notes,
+                displayedNotes = searchResults,
+                searchQuery = searchQuery,
+                onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
                     editorNote = it
                     editorVisible = true
                 },
                 onLongPress = { actionNote = it },
+                onEdit = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onShare = { ShareUtils.shareNote(context, it) },
+                onDelete = { deleteCandidate = it },
+                onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
-                notes = notes.filterNot { it.isScheduled },
+                notes = searchResults.filterNot { it.isScheduled },
+                searchQuery = searchQuery,
+                onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
                     editorNote = it
                     editorVisible = true
                 },
                 onLongPress = { actionNote = it },
+                onEdit = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onShare = { ShareUtils.shareNote(context, it) },
+                onDelete = { deleteCandidate = it },
+                onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.SCHEDULED -> NotesScreen(
-                notes = notes.filter { it.isScheduled }.sortedBy { it.scheduledAt },
+                notes = searchResults.filter { it.isScheduled }.sortedBy { it.scheduledAt },
+                searchQuery = searchQuery,
+                onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
                     editorNote = it
                     editorVisible = true
                 },
                 onLongPress = { actionNote = it },
+                onEdit = {
+                    editorNote = it
+                    editorVisible = true
+                },
+                onShare = { ShareUtils.shareNote(context, it) },
+                onDelete = { deleteCandidate = it },
+                onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.SETTINGS -> SettingsScreen(
@@ -286,6 +350,9 @@ fun MindNoteApp(
                 onImport = onImport,
                 onExport = onExport,
                 onRequestNotifications = onRequestNotifications,
+                onRequestExactAlarms = onRequestExactAlarms,
+                onOpenBatterySettings = onOpenBatterySettings,
+                permissionRevision = permissionRevision,
                 modifier = Modifier.padding(innerPadding)
             )
         }
@@ -295,10 +362,14 @@ fun MindNoteApp(
         NoteEditorDialog(
             note = editorNote,
             defaultScheduled = destination == Destination.SCHEDULED,
-            onDismiss = { editorVisible = false },
+            onDismiss = {
+                editorVisible = false
+                scope.launch { addNoteFocusRequester.requestFocus() }
+            },
             onSave = {
                 viewModel.save(it)
                 editorVisible = false
+                scope.launch { addNoteFocusRequester.requestFocus() }
             }
         )
     }
@@ -318,6 +389,10 @@ fun MindNoteApp(
             },
             onDelete = {
                 deleteCandidate = note
+                actionNote = null
+            },
+            onTogglePin = {
+                viewModel.togglePinned(note)
                 actionNote = null
             }
         )
@@ -349,20 +424,34 @@ fun MindNoteApp(
         )
     }
 
-    if (pendingImportUri != null) {
+    if (pendingImportUri != null && preparedImport != null) {
         AlertDialog(
-            onDismissRequest = onConsumeImport,
+            onDismissRequest = {
+                viewModel.clearPreparedImport()
+                onConsumeImport()
+            },
             icon = { Icon(Icons.Default.Upload, contentDescription = null) },
             title = { Text(stringResource(R.string.import_notes)) },
-            text = { Text(stringResource(R.string.confirm_import)) },
+            text = {
+                Text(
+                    pluralStringResource(
+                        R.plurals.confirm_import_count,
+                        preparedImport.orEmpty().size,
+                        preparedImport.orEmpty().size
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.importNotes(context, pendingImportUri)
+                    viewModel.importPreparedNotes()
                     onConsumeImport()
                 }) { Text(stringResource(R.string.import_file)) }
             },
             dismissButton = {
-                TextButton(onClick = onConsumeImport) {
+                TextButton(onClick = {
+                    viewModel.clearPreparedImport()
+                    onConsumeImport()
+                }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -442,17 +531,32 @@ private fun destinationOptions() = listOf(
 @Composable
 private fun HomeScreen(
     notes: List<Note>,
+    displayedNotes: List<Note>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onOpen: (Note) -> Unit,
     onLongPress: (Note) -> Unit,
+    onEdit: (Note) -> Unit,
+    onShare: (Note) -> Unit,
+    onDelete: (Note) -> Unit,
+    onTogglePin: (Note) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scheduled = notes.filter { it.isScheduled && (it.scheduledAt ?: 0) > System.currentTimeMillis() }
+    val scheduled = displayedNotes.filter {
+        it.isScheduled && (it.scheduledAt ?: 0) > System.currentTimeMillis()
+    }
         .sortedBy { it.scheduledAt }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            SearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange
+            )
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         SummaryCard(
@@ -472,20 +576,20 @@ private fun HomeScreen(
             item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
         } else {
             items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress)
+                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
             }
         }
         item { SectionTitle(stringResource(R.string.recent_notes)) }
-        if (notes.isEmpty()) {
+        if (displayedNotes.isEmpty()) {
             item {
                 EmptyState(
-                    stringResource(R.string.empty_notes),
-                    stringResource(R.string.empty_notes_hint)
+                    stringResource(if (searchQuery.isBlank()) R.string.empty_notes else R.string.no_search_results),
+                    if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
                 )
             }
         } else {
-            items(notes.take(8), key = { "recent-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress)
+            items(displayedNotes.take(8), key = { "recent-${it.id}" }) {
+                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
             }
         }
         item { Spacer(Modifier.height(80.dp)) }
@@ -519,16 +623,31 @@ private fun SummaryCard(
 @Composable
 private fun NotesScreen(
     notes: List<Note>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onOpen: (Note) -> Unit,
     onLongPress: (Note) -> Unit,
+    onEdit: (Note) -> Unit,
+    onShare: (Note) -> Unit,
+    onDelete: (Note) -> Unit,
+    onTogglePin: (Note) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (notes.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyState(
-                stringResource(R.string.empty_notes),
-                stringResource(R.string.empty_notes_hint)
+        Column(modifier.fillMaxSize().padding(16.dp)) {
+            SearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange
             )
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    stringResource(
+                        if (searchQuery.isBlank()) R.string.empty_notes
+                        else R.string.no_search_results
+                    ),
+                    if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
+                )
+            }
         }
         return
     }
@@ -537,9 +656,28 @@ private fun NotesScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(notes, key = { it.id }) { NoteCard(it, onOpen, onLongPress) }
+        item {
+            SearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange
+            )
+        }
+        items(notes, key = { it.id }) {
+            NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+        }
         item { Spacer(Modifier.height(80.dp)) }
     }
+}
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = { Text(stringResource(R.string.search_notes)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -547,9 +685,18 @@ private fun NotesScreen(
 private fun NoteCard(
     note: Note,
     onOpen: (Note) -> Unit,
-    onLongPress: (Note) -> Unit
+    onLongPress: (Note) -> Unit,
+    onEdit: (Note) -> Unit,
+    onShare: (Note) -> Unit,
+    onDelete: (Note) -> Unit,
+    onTogglePin: (Note) -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
+    val reminderState = stringResource(R.string.reminder_scheduled_state)
+    val editLabel = stringResource(R.string.edit_note)
+    val shareLabel = stringResource(R.string.share)
+    val deleteLabel = stringResource(R.string.delete)
+    val pinLabel = stringResource(if (note.isPinned) R.string.unpin_note else R.string.pin_note)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -557,13 +704,48 @@ private fun NoteCard(
                 onClick = { onOpen(note) },
                 onLongClick = { onLongPress(note) }
             )
-            .semantics {
-                contentDescription = title
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
+                if (note.isScheduled) {
+                    stateDescription = reminderState
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction(editLabel) {
+                        onEdit(note)
+                        true
+                    },
+                    CustomAccessibilityAction(shareLabel) {
+                        onShare(note)
+                        true
+                    },
+                    CustomAccessibilityAction(pinLabel) {
+                        onTogglePin(note)
+                        true
+                    },
+                    CustomAccessibilityAction(deleteLabel) {
+                        onDelete(note)
+                        true
+                    }
+                )
             }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (note.isPinned) {
+                    Icon(
+                        Icons.Default.PushPin,
+                        contentDescription = stringResource(R.string.note_pinned),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             if (note.content.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -594,7 +776,12 @@ private fun NoteCard(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.semantics { heading() }
+    )
 }
 
 @Composable
@@ -632,8 +819,21 @@ private fun SettingsScreen(
     onImport: () -> Unit,
     onExport: () -> Unit,
     onRequestNotifications: () -> Unit,
+    onRequestExactAlarms: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+    permissionRevision: Int,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var notificationRationaleVisible by remember { mutableStateOf(false) }
+    val notificationsEnabled = remember(permissionRevision) {
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    val exactAlarmsEnabled = remember(permissionRevision) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -681,15 +881,70 @@ private fun SettingsScreen(
         }
         SettingsGroup(stringResource(R.string.reminders_channel)) {
             ListItem(
-                headlineContent = { Text(stringResource(R.string.notification_access)) },
+                headlineContent = { Text(stringResource(R.string.notification_permission)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            if (notificationsEnabled) R.string.permission_enabled
+                            else R.string.notification_access
+                        )
+                    )
+                },
                 leadingContent = {
                     Icon(Icons.Default.Notifications, contentDescription = null)
                 },
                 trailingContent = {
                     OutlinedButton(
-                        onClick = onRequestNotifications,
+                        onClick = { notificationRationaleVisible = true },
+                        enabled = !notificationsEnabled,
                         modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text(stringResource(R.string.enable_notifications)) }
+                    ) {
+                        Text(
+                            stringResource(
+                                if (notificationsEnabled) R.string.permission_enabled
+                                else R.string.enable_notifications
+                            )
+                        )
+                    }
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.exact_alarm_permission)) },
+                supportingContent = {
+                    Text(
+                        stringResource(
+                            if (exactAlarmsEnabled) R.string.permission_enabled
+                            else R.string.exact_alarm_access
+                        )
+                    )
+                },
+                leadingContent = {
+                    Icon(Icons.Default.Schedule, contentDescription = null)
+                },
+                trailingContent = {
+                    OutlinedButton(
+                        onClick = onRequestExactAlarms,
+                        enabled = !exactAlarmsEnabled,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            stringResource(
+                                if (exactAlarmsEnabled) R.string.permission_enabled
+                                else R.string.enable_exact_alarms
+                            )
+                        )
+                    }
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.battery_settings)) },
+                supportingContent = { Text(stringResource(R.string.battery_settings_description)) },
+                leadingContent = { Icon(Icons.Default.Settings, contentDescription = null) },
+                trailingContent = {
+                    OutlinedButton(
+                        onClick = onOpenBatterySettings,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) { Text(stringResource(R.string.open_settings)) }
                 }
             )
         }
@@ -701,6 +956,25 @@ private fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (notificationRationaleVisible) {
+        AlertDialog(
+            onDismissRequest = { notificationRationaleVisible = false },
+            title = { Text(stringResource(R.string.notification_permission)) },
+            text = { Text(stringResource(R.string.notification_permission_rationale)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    notificationRationaleVisible = false
+                    onRequestNotifications()
+                }) { Text(stringResource(R.string.enable_notifications)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { notificationRationaleVisible = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }
 
@@ -727,7 +1001,13 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
             .semantics { role = Role.RadioButton }
             .combinedClickable(onClick = onClick, onLongClick = null),
         headlineContent = { Text(label) },
-        trailingContent = { RadioButton(selected = selected, onClick = onClick) }
+        trailingContent = {
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                modifier = Modifier.clearAndSetSemantics { }
+            )
+        }
     )
 }
 
@@ -753,7 +1033,8 @@ private fun NoteActionSheet(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onTogglePin: () -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
     ModalBottomSheet(
@@ -774,6 +1055,17 @@ private fun NoteActionSheet(
             modifier = Modifier.combinedClickable(onClick = onShare, onLongClick = null),
             headlineContent = { Text(stringResource(R.string.share)) },
             leadingContent = { Icon(Icons.Default.Share, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onTogglePin, onLongClick = null),
+            headlineContent = {
+                Text(
+                    stringResource(
+                        if (note.isPinned) R.string.unpin_note else R.string.pin_note
+                    )
+                )
+            },
+            leadingContent = { Icon(Icons.Default.PushPin, contentDescription = null) }
         )
         ListItem(
             modifier = Modifier.combinedClickable(onClick = onDelete, onLongClick = null),
@@ -809,6 +1101,9 @@ private fun NoteEditorDialog(
         mutableLongStateOf(
             existing?.scheduledAt ?: (System.currentTimeMillis() + 60L * 60L * 1000L)
         )
+    }
+    var scheduledZoneId by rememberSaveable {
+        mutableStateOf(existing?.scheduledZoneId ?: ZoneId.systemDefault().id)
     }
     var datePickerOpen by remember { mutableStateOf(false) }
     var timePickerOpen by remember { mutableStateOf(false) }
@@ -854,7 +1149,17 @@ private fun NoteEditorDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = scheduled, onCheckedChange = { scheduled = it })
+                    Switch(
+                        checked = scheduled,
+                        onCheckedChange = { scheduled = it },
+                        modifier = Modifier.semantics {
+                            stateDescription = if (scheduled) {
+                                context.getString(R.string.reminder_scheduled_state)
+                            } else {
+                                context.getString(R.string.reminder_not_scheduled_state)
+                            }
+                        }
+                    )
                 }
                 if (scheduled) {
                     OutlinedButton(
@@ -905,7 +1210,8 @@ private fun NoteEditorDialog(
                             title = title.trim(),
                             content = content.trim(),
                             isScheduled = scheduled,
-                            scheduledAt = if (scheduled) scheduledAt else null
+                            scheduledAt = if (scheduled) scheduledAt else null,
+                            scheduledZoneId = scheduledZoneId
                         )
                     )
                 }
@@ -923,7 +1229,11 @@ private fun NoteEditorDialog(
             confirmButton = {
                 TextButton(onClick = {
                     dateState.selectedDateMillis?.let { date ->
-                        scheduledAt = combineLocalDateTime(date, scheduledAt)
+                        scheduledAt = ReminderTime.combineDateAndTime(
+                            date,
+                            scheduledAt,
+                            scheduledZoneId
+                        )
                     }
                     datePickerOpen = false
                 }) { Text(stringResource(R.string.save)) }
@@ -937,7 +1247,9 @@ private fun NoteEditorDialog(
     }
 
     if (timePickerOpen) {
-        val localTime = Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault()).toLocalTime()
+        val localTime = Instant.ofEpochMilli(scheduledAt)
+            .atZone(ReminderTime.zoneOrSystem(scheduledZoneId))
+            .toLocalTime()
         val timeState = rememberTimePickerState(
             initialHour = localTime.hour,
             initialMinute = localTime.minute
@@ -948,7 +1260,12 @@ private fun NoteEditorDialog(
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(onClick = {
-                    scheduledAt = withLocalTime(scheduledAt, timeState.hour, timeState.minute)
+                    scheduledAt = ReminderTime.withLocalTime(
+                        scheduledAt,
+                        timeState.hour,
+                        timeState.minute,
+                        scheduledZoneId
+                    )
                     timePickerOpen = false
                 }) { Text(stringResource(R.string.save)) }
             },
@@ -992,17 +1309,3 @@ private fun formatDateTime(context: Context, timestamp: Long): String {
     return "$date · $time"
 }
 
-private fun combineLocalDateTime(dateInUtc: Long, currentTimestamp: Long): Long {
-    val date = Instant.ofEpochMilli(dateInUtc).atZone(ZoneOffset.UTC).toLocalDate()
-    val current = Instant.ofEpochMilli(currentTimestamp).atZone(ZoneId.systemDefault()).toLocalTime()
-    return date.atTime(current).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-}
-
-private fun withLocalTime(timestamp: Long, hour: Int, minute: Int): Long {
-    val date = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-    return date
-        .atTime(LocalTime.of(hour, minute))
-        .atZone(ZoneId.systemDefault())
-        .toInstant()
-        .toEpochMilli()
-}

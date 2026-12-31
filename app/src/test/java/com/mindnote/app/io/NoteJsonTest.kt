@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class NoteJsonTest {
     @Test
@@ -56,5 +57,111 @@ class NoteJsonTest {
         assertEquals(NoteJson.MAX_TITLE_LENGTH, decoded.title.length)
         assertEquals(NoteJson.MAX_CONTENT_LENGTH, decoded.content.length)
         assertFalse(decoded.isScheduled)
+    }
+
+    @Test
+    fun `encode emits schema and release metadata`() {
+        val json = JSONObject(NoteJson.encode(emptyList()))
+
+        assertEquals("mindnote", json.getString("format"))
+        assertEquals(NoteJson.SCHEMA_VERSION, json.getInt("schema_version"))
+        assertTrue(json.has("app_version"))
+        assertTrue(json.getLong("exported_at") > 0)
+    }
+
+    @Test
+    fun `round trip preserves pinned state and zone`() {
+        val note = Note(
+            title = "Pinned",
+            content = "Zone",
+            createdAt = 10,
+            updatedAt = 20,
+            isScheduled = true,
+            scheduledAt = 5_000,
+            scheduledZoneId = "Africa/Cairo",
+            isPinned = true
+        )
+
+        val decoded = NoteJson.decode(NoteJson.encode(listOf(note)), now = 100).single()
+
+        assertTrue(decoded.isPinned)
+        assertEquals("Africa/Cairo", decoded.scheduledZoneId)
+    }
+
+    @Test
+    fun `decode accepts legacy schema version one`() {
+        val decoded = NoteJson.decode(
+            """{"format":"mindnote","version":1,"notes":[{"title":"Old","content":"Import","isScheduled":false}]}""",
+            now = 100
+        ).single()
+
+        assertEquals("Old", decoded.title)
+        assertEquals("UTC", decoded.scheduledZoneId)
+        assertFalse(decoded.isPinned)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects newer schema versions`() {
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":999,"notes":[{"title":"Future","content":"No"}]}""",
+            now = 100
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects invalid future field data`() {
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":"future","notes":[]}""",
+            now = 100
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects too many notes`() {
+        val notes = (1..5_001).joinToString(",") {
+            """{"title":"N$it","content":"C","isScheduled":false}"""
+        }
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":2,"notes":[$notes]}""",
+            now = 100
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects empty note collection`() {
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":2,"notes":[]}""",
+            now = 100
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects a note without title or content`() {
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":2,"notes":[{"title":" ","content":" ","isScheduled":false}]}""",
+            now = 100
+        )
+    }
+
+    @Test
+    fun `decode drops expired reminders`() {
+        val decoded = NoteJson.decode(
+            """{"format":"mindnote","schema_version":2,"notes":[{"title":"Old","content":"","isScheduled":true,"scheduledAt":50}]}""",
+            now = 100
+        ).single()
+
+        assertFalse(decoded.isScheduled)
+        assertEquals(null, decoded.scheduledAt)
+    }
+
+    @Test
+    fun `decode bounds timestamps from below`() {
+        val decoded = NoteJson.decode(
+            """{"format":"mindnote","schema_version":2,"notes":[{"title":"Time","content":"","createdAt":-2,"updatedAt":-1}]}""",
+            now = 100
+        ).single()
+
+        assertEquals(0, decoded.createdAt)
+        assertEquals(0, decoded.updatedAt)
     }
 }

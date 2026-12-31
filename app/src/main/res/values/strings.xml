@@ -47,6 +47,22 @@
     <string name="reminder_body">Open MindNote to view your note.</string>
     <string name="notification_access">Allow notification permission to receive reminders.</string>
     <string name="enable_notifications">Enable notifications</string>
+    <string name="notification_permission">Notification permission</string>
+    <string name="notification_permission_rationale">MindNote needs notification permission to display scheduled reminders. Your notes remain on this device.</string>
+    <string name="exact_alarm_permission">Exact reminder permission</string>
+    <string name="exact_alarm_access">Allow exact alarms so reminders appear at the selected time.</string>
+    <string name="enable_exact_alarms">Enable exact reminders</string>
+    <string name="permission_enabled">Enabled</string>
+    <string name="battery_settings">Battery settings</string>
+    <string name="battery_settings_description">Some device makers can delay reminders in the background. Review the system battery settings for MindNote if needed.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="reminder_scheduled_state">Reminder scheduled</string>
+    <string name="reminder_not_scheduled_state">Reminder not scheduled</string>
+    <string name="pin_note">Pin note</string>
+    <string name="unpin_note">Unpin note</string>
+    <string name="note_pinned">Pinned note</string>
+    <string name="search_notes">Search notes</string>
+    <string name="no_search_results">No matching notes</string>
     <string name="about_description">MindNote is a focused, accessible note and reminder app. Your notes stay on your device unless you choose to share or export them.</string>
     <string name="version_label">Version %1$s</string>
     <string name="confirm_import">Import this MindNote file? Notes are validated and added without replacing existing notes.</string>
@@ -70,6 +86,10 @@
     <plurals name="notes_count">
         <item quantity="one">%1$d note</item>
         <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="confirm_import_count">
+        <item quantity="one">Import this MindNote file? One validated note will be added without replacing existing notes.</item>
+        <item quantity="other">Import this MindNote file? %1$d validated notes will be added without replacing existing notes.</item>
     </plurals>
     <plurals name="scheduled_count">
         <item quantity="one">%1$d upcoming</item>

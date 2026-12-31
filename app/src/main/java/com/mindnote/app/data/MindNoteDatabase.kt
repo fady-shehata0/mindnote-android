@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Note::class], version = 1, exportSchema = true)
+@Database(entities = [Note::class], version = 3, exportSchema = true)
 abstract class MindNoteDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 
@@ -18,7 +20,26 @@ abstract class MindNoteDatabase : RoomDatabase() {
                 context.applicationContext,
                 MindNoteDatabase::class.java,
                 "mindnote.db"
-            ).build().also { instance = it }
+            )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .build()
+                .also { instance = it }
+        }
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE notes ADD COLUMN scheduledZoneId TEXT NOT NULL DEFAULT 'UTC'"
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE notes ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0"
+                )
+            }
         }
     }
 }

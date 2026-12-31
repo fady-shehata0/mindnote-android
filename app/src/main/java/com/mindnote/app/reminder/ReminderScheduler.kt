@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.mindnote.app.data.Note
 
 object ReminderScheduler {
@@ -12,7 +13,22 @@ object ReminderScheduler {
         if (!note.isScheduled || note.reminderDelivered || triggerAt <= System.currentTimeMillis()) return
         val alarmManager = context.getSystemService(AlarmManager::class.java)
         val pendingIntent = reminderIntent(context, note)
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+        if (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            alarmManager.canScheduleExactAlarms()
+        ) {
+            alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAt,
+                pendingIntent
+            )
+        } else {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAt,
+                pendingIntent
+            )
+        }
     }
 
     fun cancel(context: Context, noteId: Long) {

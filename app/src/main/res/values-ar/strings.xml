@@ -47,6 +47,22 @@
     <string name="reminder_body">افتح MindNote لعرض الملاحظة.</string>
     <string name="notification_access">اسمح بصلاحية الإشعارات لتلقي التنبيهات.</string>
     <string name="enable_notifications">تفعيل الإشعارات</string>
+    <string name="notification_permission">صلاحية الإشعارات</string>
+    <string name="notification_permission_rationale">يحتاج MindNote إلى صلاحية الإشعارات لعرض التذكيرات المجدولة. تبقى ملاحظاتك على هذا الجهاز.</string>
+    <string name="exact_alarm_permission">صلاحية التذكير الدقيق</string>
+    <string name="exact_alarm_access">اسمح بالمنبهات الدقيقة لتظهر التذكيرات في الوقت المحدد.</string>
+    <string name="enable_exact_alarms">تفعيل التذكيرات الدقيقة</string>
+    <string name="permission_enabled">مفعّلة</string>
+    <string name="battery_settings">إعدادات البطارية</string>
+    <string name="battery_settings_description">قد تؤخر بعض الشركات التذكيرات في الخلفية. راجع إعدادات بطارية النظام الخاصة بـ MindNote عند الحاجة.</string>
+    <string name="open_settings">فتح الإعدادات</string>
+    <string name="reminder_scheduled_state">تمت جدولة التذكير</string>
+    <string name="reminder_not_scheduled_state">لم تتم جدولة تذكير</string>
+    <string name="pin_note">تثبيت الملاحظة</string>
+    <string name="unpin_note">إلغاء تثبيت الملاحظة</string>
+    <string name="note_pinned">ملاحظة مثبتة</string>
+    <string name="search_notes">البحث في الملاحظات</string>
+    <string name="no_search_results">لا توجد ملاحظات مطابقة</string>
     <string name="about_description">MindNote تطبيق بسيط وسهل الوصول للملاحظات والتنبيهات. تبقى ملاحظاتك على جهازك إلا إذا اخترت مشاركتها أو تصديرها.</string>
     <string name="version_label">الإصدار %1$s</string>
     <string name="confirm_import">هل تريد استيراد ملف MindNote؟ سيتم التحقق من الملاحظات وإضافتها دون استبدال الملاحظات الحالية.</string>
@@ -74,6 +90,14 @@
         <item quantity="few">%1$d ملاحظات</item>
         <item quantity="many">%1$d ملاحظة</item>
         <item quantity="other">%1$d ملاحظة</item>
+    </plurals>
+    <plurals name="confirm_import_count">
+        <item quantity="zero">هل تريد استيراد هذا الملف؟ لن تضاف أي ملاحظات.</item>
+        <item quantity="one">هل تريد استيراد هذا الملف؟ ستضاف ملاحظة واحدة صالحة دون استبدال الملاحظات الحالية.</item>
+        <item quantity="two">هل تريد استيراد هذا الملف؟ ستضاف ملاحظتان صالحتان دون استبدال الملاحظات الحالية.</item>
+        <item quantity="few">هل تريد استيراد هذا الملف؟ ستضاف %1$d ملاحظات صالحة دون استبدال الملاحظات الحالية.</item>
+        <item quantity="many">هل تريد استيراد هذا الملف؟ ستضاف %1$d ملاحظة صالحة دون استبدال الملاحظات الحالية.</item>
+        <item quantity="other">هل تريد استيراد هذا الملف؟ ستضاف %1$d ملاحظة صالحة دون استبدال الملاحظات الحالية.</item>
     </plurals>
     <plurals name="scheduled_count">
         <item quantity="zero">لا تنبيهات قادمة</item>
