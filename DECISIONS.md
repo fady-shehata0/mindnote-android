@@ -1,5 +1,30 @@
 # MindNote 1.1.0 Decisions
 
+## 1.2.0 time-zone correction
+
+Version 1.1.0 was already published, so `MIGRATION_1_2` remains unchanged to
+preserve compatibility with that release. New `Note` values use the device time
+zone, and the 3→4 migration corrects legacy scheduled rows marked `UTC` to the
+device zone at migration time. This is recorded as an ambiguous legacy value
+because 1.1.0 could not distinguish an explicitly chosen UTC zone from its
+migration fallback; treating all scheduled legacy `UTC` rows as fallback protects
+the common case for existing users.
+
+## 1.2.0 line model
+
+Content now has one owner: `note_lines.text`. Room schema 4 rebuilds `notes`
+without the `content` column and splits legacy text in a single migration
+transaction. Leading and trailing blank lines are removed, internal blank lines
+remain, and an all-empty note receives one empty line.
+
+Search uses `LIKE` over `note_lines.text` rather than FTS because the file and
+product limits still keep the database small and each result can point directly
+to the matched line without an FTS content-sync layer.
+
+Image bytes remain in `filesDir/lines`; Room stores only the random filename.
+Schema 3 exports descriptions and an `hadImage` flag, not image bytes. Imported
+image metadata is preserved, but no image file is fabricated.
+
 ## Arabic / العربية
 
 ### البحث

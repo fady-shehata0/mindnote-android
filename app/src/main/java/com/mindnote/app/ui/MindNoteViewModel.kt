@@ -8,9 +8,15 @@ import androidx.lifecycle.viewModelScope
 import com.mindnote.app.MindNoteApplication
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
+import com.mindnote.app.data.NoteImport
+import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.LineSearchResult
+import com.mindnote.app.data.LegacyNoteText
 import com.mindnote.app.data.NoteRepository
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
+import com.mindnote.app.io.ShareUtils
+import com.mindnote.app.io.LineImageStore
 import com.mindnote.app.reminder.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +51,15 @@ class MindNoteViewModel(
             SharingStarted.WhileSubscribed(5_000),
             emptyList()
         )
+    val lineSearchResults: StateFlow<List<LineSearchResult>> = searchQuery
+        .flatMapLatest { query ->
+            if (query.isBlank()) emptyFlow() else repository.searchLines(query)
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
 
     private val _themeMode = MutableStateFlow(app.preferences.themeMode)
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
@@ -53,10 +69,20 @@ class MindNoteViewModel(
 
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
-    private val _preparedImport = MutableStateFlow<List<Note>?>(null)
-    val preparedImport: StateFlow<List<Note>?> = _preparedImport.asStateFlow()
+    private val _preparedImport = MutableStateFlow<List<NoteImport>?>(null)
+    val preparedImport: StateFlow<List<NoteImport>?> = _preparedImport.asStateFlow()
+    private val _activeNoteId = MutableStateFlow<Long?>(null)
+    val activeLines: StateFlow<List<NoteLine>> = _activeNoteId
+        .flatMapLatest { noteId ->
+            noteId?.let(repository::observeLines) ?: emptyFlow()
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
 
-    fun save(note: Note) {
+    fun save(note: Note, content: String) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val validScheduledAt = note.scheduledAt?.takeIf { note.isScheduled && it > now }
@@ -70,7 +96,11 @@ class MindNoteViewModel(
                     ?: ZoneId.systemDefault().id,
                 reminderDelivered = false
             )
-            val id = repository.save(saved)
+            val id = repository.save(
+                saved,
+                LegacyNoteText.toLines(content),
+                now
+            )
             val stored = saved.copy(id = id)
             ReminderScheduler.cancel(app, id)
             ReminderScheduler.schedule(app, stored)
@@ -81,7 +111,9 @@ class MindNoteViewModel(
     fun delete(note: Note) {
         viewModelScope.launch {
             ReminderScheduler.cancel(app, note.id)
+            val lines = repository.linesFor(note.id)
             repository.delete(note)
+            lines.forEach { LineImageStore.delete(app, it.imageFile) }
             _message.value = UiMessage.DELETED
         }
     }
@@ -106,6 +138,133 @@ class MindNoteViewModel(
         _searchQuery.value = query
     }
 
+    fun openNote(noteId: Long) {
+        _activeNoteId.value = noteId
+    }
+
+    fun closeNote() {
+        _activeNoteId.value = null
+    }
+
+    fun addLine(noteId: Long, text: String) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val nextPosition = repository.linesFor(noteId).size
+            repository.saveLine(
+                NoteLine(
+                    noteId = noteId,
+                    position = nextPosition,
+                    text = text,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            _message.value = UiMessage.SAVED
+        }
+    }
+
+    fun updateLine(line: NoteLine, text: String) {
+        viewModelScope.launch {
+            repository.saveLine(
+                line.copy(text = text, updatedAt = System.currentTimeMillis())
+            )
+            _message.value = UiMessage.SAVED
+        }
+    }
+
+    fun deleteLine(line: NoteLine) {
+        viewModelScope.launch {
+            val remaining = repository.linesFor(line.noteId).filterNot { it.id == line.id }
+            repository.deleteLine(line)
+            LineImageStore.delete(app, line.imageFile)
+            if (remaining.isNotEmpty()) {
+                repository.reorderLines(line.noteId, remaining.map(NoteLine::id))
+            } else {
+                repository.saveLine(
+                    NoteLine(
+                        noteId = line.noteId,
+                        position = 0,
+                        text = "",
+                        createdAt = System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            _message.value = UiMessage.DELETED
+        }
+    }
+
+    fun moveLine(line: NoteLine, delta: Int) {
+        viewModelScope.launch {
+            val ordered = repository.linesFor(line.noteId).map(NoteLine::id).toMutableList()
+            val oldIndex = ordered.indexOf(line.id)
+            val newIndex = (oldIndex + delta).coerceIn(0, ordered.lastIndex)
+            if (oldIndex >= 0 && oldIndex != newIndex) {
+                ordered.removeAt(oldIndex)
+                ordered.add(newIndex, line.id)
+                repository.reorderLines(line.noteId, ordered)
+            }
+        }
+    }
+
+    fun shareLine(context: Context, line: NoteLine) =
+        ShareUtils.shareLine(context, line)
+
+    fun attachImage(
+        context: Context,
+        lineId: Long,
+        uri: Uri,
+        description: String
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val line = activeLines.value.firstOrNull { it.id == lineId }
+                    ?: throw IllegalArgumentException("Line not found")
+                val newName = withContext(Dispatchers.IO) {
+                    LineImageStore.import(context, uri)
+                }
+                repository.saveLine(
+                    line.copy(
+                        imageFile = newName,
+                        imageDescription = description,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                LineImageStore.delete(context, line.imageFile)
+            }.onSuccess {
+                _message.value = UiMessage.SAVED
+            }.onFailure {
+                _message.value = UiMessage.IMPORT_FAILED
+            }
+        }
+    }
+
+    fun removeLineImage(context: Context, line: NoteLine) {
+        viewModelScope.launch {
+            repository.saveLine(
+                line.copy(
+                    imageFile = null,
+                    imageDescription = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            LineImageStore.delete(context, line.imageFile)
+            _message.value = UiMessage.DELETED
+        }
+    }
+
+    fun updateImageDescription(line: NoteLine, description: String) {
+        viewModelScope.launch {
+            repository.saveLine(
+                line.copy(
+                    imageDescription = description,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            _message.value = UiMessage.SAVED
+        }
+    }
+
     suspend fun prepareImport(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val imported = readImport(context, uri)
@@ -123,7 +282,7 @@ class MindNoteViewModel(
         viewModelScope.launch {
             runCatching {
                 repository.saveAll(imported).forEachIndexed { index, id ->
-                    ReminderScheduler.schedule(app, imported[index].copy(id = id))
+                    ReminderScheduler.schedule(app, imported[index].note.copy(id = id))
                 }
             }.onSuccess {
                 _preparedImport.value = null
@@ -138,7 +297,7 @@ class MindNoteViewModel(
         _preparedImport.value = null
     }
 
-    private fun readImport(context: Context, uri: Uri): List<Note> {
+    private fun readImport(context: Context, uri: Uri): List<NoteImport> {
                 val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw IllegalArgumentException("Unreadable file")
                 descriptor.use {
@@ -163,7 +322,11 @@ class MindNoteViewModel(
     fun exportNotes(context: Context, uri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val json = NoteJson.encode(notes.value)
+                val currentNotes = notes.value
+                val linesByNote = currentNotes.associate { note ->
+                    note.id to repository.linesFor(note.id)
+                }
+                val json = NoteJson.encode(currentNotes, linesByNote)
                 context.contentResolver.openOutputStream(uri, "wt")?.use {
                     it.write(json.toByteArray(Charsets.UTF_8))
                 } ?: throw IllegalArgumentException("Unwritable file")
@@ -177,6 +340,14 @@ class MindNoteViewModel(
 
     fun clearMessage() {
         _message.value = null
+    }
+
+    suspend fun linesFor(noteId: Long): List<NoteLine> = repository.linesFor(noteId)
+
+    fun shareNote(context: Context, note: Note) {
+        viewModelScope.launch {
+            ShareUtils.shareNote(context, note, repository.linesFor(note.id))
+        }
     }
 
     companion object {

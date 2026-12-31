@@ -10,6 +10,11 @@ class NoteRepository(private val dao: NoteDao) {
         return if (escaped.isBlank()) notes else dao.observeMatching("%$escaped%")
     }
 
+    fun searchLines(query: String): Flow<List<LineSearchResult>> {
+        val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return dao.searchLines("%$escaped%")
+    }
+
     suspend fun save(note: Note): Long = if (note.id == 0L) {
         dao.insert(note)
     } else {
@@ -17,11 +22,38 @@ class NoteRepository(private val dao: NoteDao) {
         note.id
     }
 
-    suspend fun saveAll(notes: List<Note>): List<Long> = dao.insertAll(notes)
+    suspend fun save(note: Note, lines: List<String>, now: Long): Long =
+        if (note.id == 0L) {
+            dao.insertNoteWithLines(note, lines, now)
+        } else {
+            dao.update(note)
+            dao.replaceLines(note.id, lines, now)
+            note.id
+        }
+
+    suspend fun saveAll(notes: List<NoteImport>): List<Long> = dao.importNotes(notes)
+
+    fun observeLines(noteId: Long): Flow<List<NoteLine>> = dao.observeLines(noteId)
+
+    suspend fun linesFor(noteId: Long): List<NoteLine> = dao.linesFor(noteId)
+
+    suspend fun saveLine(line: NoteLine) = if (line.id == 0L) {
+        dao.insertLine(line)
+    } else {
+        dao.updateLine(line)
+        line.id
+    }
+
+    suspend fun deleteLine(line: NoteLine) = dao.deleteLine(line)
+
+    suspend fun reorderLines(noteId: Long, orderedIds: List<Long>) =
+        dao.reorderLines(noteId, orderedIds)
 
     suspend fun get(id: Long): Note? = dao.get(id)
 
     suspend fun delete(note: Note) = dao.delete(note)
+
+    suspend fun imageFiles(): List<String> = dao.imageFiles()
 
     suspend fun pendingReminders(now: Long): List<Note> = dao.pendingReminders(now)
 

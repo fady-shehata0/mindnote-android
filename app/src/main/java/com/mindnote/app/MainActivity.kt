@@ -28,6 +28,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingImportUri by mutableStateOf<Uri?>(null)
     private var requestedNoteId by mutableStateOf<Long?>(null)
     private var permissionRevision by mutableStateOf(0)
+    private var pendingImageUri by mutableStateOf<Uri?>(null)
+    private var pendingImageLineId by mutableStateOf<Long?>(null)
     private lateinit var noteViewModel: MindNoteViewModel
 
     private val importLauncher =
@@ -43,6 +45,12 @@ class MainActivity : AppCompatActivity() {
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             permissionRevision++
+        }
+
+    private val imageLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            pendingImageUri = uri
+            if (uri == null) pendingImageLineId = null
         }
 
     private val exactAlarmLauncher =
@@ -76,6 +84,13 @@ class MainActivity : AppCompatActivity() {
                     onRequestNotifications = ::requestNotificationPermission,
                     onRequestExactAlarms = ::requestExactAlarmPermission,
                     onOpenBatterySettings = ::openBatterySettings,
+                    pendingImageUri = pendingImageUri,
+                    pendingImageLineId = pendingImageLineId,
+                    onConsumeImage = {
+                        pendingImageUri = null
+                        pendingImageLineId = null
+                    },
+                    onPickImage = ::pickImage,
                     permissionRevision = permissionRevision
                 )
             }
@@ -129,6 +144,11 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+    }
+
+    private fun pickImage(lineId: Long) {
+        pendingImageLineId = lineId
+        imageLauncher.launch(arrayOf("image/*"))
     }
 
     private fun openBatterySettings() {

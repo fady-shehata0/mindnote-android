@@ -25,6 +25,9 @@ class ReminderReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as MindNoteApplication
                 val note = app.repository.get(noteId) ?: return@launch
                 if (!note.isScheduled || note.reminderDelivered) return@launch
+                val reminderText = app.repository.linesFor(noteId)
+                    .joinToString("\n") { it.text }
+                    .ifBlank { context.getString(R.string.reminder_body) }
                 createChannel(context)
                 val openIntent = Intent(context, MainActivity::class.java)
                     .putExtra(EXTRA_NOTE_ID, noteId)
@@ -38,8 +41,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle(note.title.ifBlank { context.getString(R.string.reminder_title) })
-                    .setContentText(note.content.ifBlank { context.getString(R.string.reminder_body) })
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(note.content))
+                    .setContentText(reminderText)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(reminderText))
                     .setContentIntent(pendingIntent)
                     .setAutoCancel(true)
                     .setCategory(NotificationCompat.CATEGORY_REMINDER)

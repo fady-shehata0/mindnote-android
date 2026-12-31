@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,10 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
@@ -86,16 +92,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -105,6 +115,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,6 +125,8 @@ import com.mindnote.app.BuildConfig
 import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
+import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.LineSearchResult
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
 import com.mindnote.app.io.ShareUtils
@@ -123,6 +136,10 @@ import com.mindnote.app.reminder.ReminderTime
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.mindnote.app.io.LineImageStore
 
 private enum class Destination {
     HOME,
@@ -148,16 +165,22 @@ fun MindNoteApp(
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    pendingImageUri: Uri?,
+    pendingImageLineId: Long?,
+    onConsumeImage: () -> Unit,
+    onPickImage: (Long) -> Unit,
     permissionRevision: Int
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val lineSearchResults by viewModel.lineSearchResults.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
+    val activeLines by viewModel.activeLines.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -166,9 +189,28 @@ fun MindNoteApp(
     var menuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var contactOpen by remember { mutableStateOf(false) }
+    var exportWarningOpen by remember { mutableStateOf(false) }
+    var openedNote by remember { mutableStateOf<Note?>(null) }
+    var selectedLineId by remember { mutableStateOf<Long?>(null) }
+    var imageDescriptionLine by remember { mutableStateOf<NoteLine?>(null) }
+    var lineEditor by remember { mutableStateOf<NoteLine?>(null) }
+    var addLineVisible by remember { mutableStateOf(false) }
+    var selectedLineIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addNoteFocusRequester = remember { FocusRequester() }
+    val developerFacebookUrl = stringResource(R.string.developer_facebook_url)
+    val developerTelegramUrl = stringResource(R.string.developer_telegram_url)
+
+    BackHandler(enabled = openedNote != null) {
+        if (selectedLineIds.isNotEmpty()) {
+            selectedLineIds = emptySet()
+        } else {
+            openedNote = null
+            viewModel.closeNote()
+        }
+    }
 
     LaunchedEffect(requestedNoteId, notes) {
         if (requestedNoteId != null) {
@@ -209,9 +251,38 @@ fun MindNoteApp(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    Text(openedNote?.title?.ifBlank { stringResource(R.string.untitled_note) }
+                        ?: stringResource(R.string.app_name))
+                },
+                navigationIcon = {
+                    if (openedNote != null) {
+                        IconButton(
+                            onClick = {
+                                if (selectedLineIds.isNotEmpty()) {
+                                    selectedLineIds = emptySet()
+                                } else {
+                                    openedNote = null
+                                    viewModel.closeNote()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                if (selectedLineIds.isNotEmpty()) Icons.Default.Close
+                                else Icons.Default.ArrowBack,
+                                contentDescription = stringResource(
+                                    if (selectedLineIds.isNotEmpty()) R.string.cancel_selection
+                                    else R.string.back
+                                )
+                            )
+                        }
+                    }
+                },
                 actions = {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                    if (openedNote == null) IconButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
                             Icons.Default.MoreVert,
                             contentDescription = stringResource(R.string.more_options)
@@ -235,7 +306,7 @@ fun MindNoteApp(
                         }
                         OverflowItem(R.string.contact_developers, Icons.Default.Email) {
                             menuOpen = false
-                            onContact()
+                            contactOpen = true
                         }
                         OverflowItem(R.string.share_app, Icons.Default.Share) {
                             menuOpen = false
@@ -249,14 +320,31 @@ fun MindNoteApp(
             )
         },
         bottomBar = {
-            NavigationBar {
-                destinationOptions().forEach { item ->
-                    NavigationBarItem(
-                        selected = destination == item.destination,
-                        onClick = { destination = item.destination },
-                        icon = { Icon(item.icon, contentDescription = stringResource(item.label)) },
-                        label = { Text(stringResource(item.label)) }
-                    )
+            if (openedNote != null && selectedLineIds.isNotEmpty()) {
+                SelectionBar(
+                    count = selectedLineIds.size,
+                    onShare = {
+                        activeLines.filter { it.id in selectedLineIds }
+                            .forEach { viewModel.shareLine(context, it) }
+                        selectedLineIds = emptySet()
+                    },
+                    onDelete = {
+                        activeLines.filter { it.id in selectedLineIds }
+                            .forEach(viewModel::deleteLine)
+                        selectedLineIds = emptySet()
+                    },
+                    onCancel = { selectedLineIds = emptySet() }
+                )
+            } else if (openedNote == null) {
+                NavigationBar {
+                    destinationOptions().forEach { item ->
+                        NavigationBarItem(
+                            selected = destination == item.destination,
+                            onClick = { destination = item.destination },
+                            icon = { Icon(item.icon, contentDescription = stringResource(item.label)) },
+                            label = { Text(stringResource(item.label)) }
+                        )
+                    }
                 }
             }
         },
@@ -264,15 +352,21 @@ fun MindNoteApp(
             if (destination != Destination.SETTINGS) {
                 FloatingActionButton(
                     onClick = {
-                        editorNote = null
-                        editorVisible = true
+                        if (openedNote != null) {
+                            addLineVisible = true
+                        } else {
+                            editorNote = null
+                            editorVisible = true
+                        }
                     },
                     modifier = Modifier.focusRequester(addNoteFocusRequester),
                     containerColor = MaterialTheme.colorScheme.primary
                 ) {
                     Icon(
                         Icons.Default.Add,
-                        contentDescription = stringResource(R.string.add_note)
+                        contentDescription = stringResource(
+                            if (openedNote != null) R.string.add_line else R.string.add_note
+                        )
                     )
                 }
             }
@@ -286,24 +380,61 @@ fun MindNoteApp(
             }
         }
     ) { innerPadding ->
-        when (destination) {
+        if (openedNote != null) {
+            NoteLinesScreen(
+                note = openedNote!!,
+                lines = activeLines,
+                selectedIds = selectedLineIds,
+                onOpen = { selectedLineId = it.id },
+                onEdit = { lineEditor = it },
+                onDelete = viewModel::deleteLine,
+                onMoveUp = { line ->
+                    if (line.position == 0) {
+                        scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.line_first)) }
+                    } else viewModel.moveLine(line, -1)
+                },
+                onMoveDown = { line ->
+                    if (line.position == activeLines.lastIndex) {
+                        scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.line_last)) }
+                    } else viewModel.moveLine(line, 1)
+                },
+                onShare = { viewModel.shareLine(context, it) },
+                onImage = { onPickImage(it.id) },
+                onToggleSelected = { line ->
+                    selectedLineIds = if (line.id in selectedLineIds) {
+                        selectedLineIds - line.id
+                    } else {
+                        selectedLineIds + line.id
+                    }
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else when (destination) {
             Destination.HOME -> HomeScreen(
                 notes = notes,
                 displayedNotes = searchResults,
+                lineSearchResults = lineSearchResults,
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
-                    editorNote = it
-                    editorVisible = true
+                    openedNote = it
+                    viewModel.openNote(it.id)
                 },
                 onLongPress = { actionNote = it },
                 onEdit = {
                     editorNote = it
                     editorVisible = true
                 },
-                onShare = { ShareUtils.shareNote(context, it) },
+                onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
+                onOpenLineResult = { result ->
+                    notes.firstOrNull { it.id == result.line.noteId }?.let {
+                        openedNote = it
+                        selectedLineId = result.line.id
+                        viewModel.openNote(it.id)
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
@@ -311,15 +442,15 @@ fun MindNoteApp(
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
-                    editorNote = it
-                    editorVisible = true
+                    openedNote = it
+                    viewModel.openNote(it.id)
                 },
                 onLongPress = { actionNote = it },
                 onEdit = {
                     editorNote = it
                     editorVisible = true
                 },
-                onShare = { ShareUtils.shareNote(context, it) },
+                onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -329,15 +460,15 @@ fun MindNoteApp(
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
-                    editorNote = it
-                    editorVisible = true
+                    openedNote = it
+                    viewModel.openNote(it.id)
                 },
                 onLongPress = { actionNote = it },
                 onEdit = {
                     editorNote = it
                     editorVisible = true
                 },
-                onShare = { ShareUtils.shareNote(context, it) },
+                onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -348,7 +479,7 @@ fun MindNoteApp(
                 onThemeSelected = viewModel::setTheme,
                 onLanguageSelected = onLanguageSelected,
                 onImport = onImport,
-                onExport = onExport,
+                onExport = { exportWarningOpen = true },
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
                 onOpenBatterySettings = onOpenBatterySettings,
@@ -362,14 +493,88 @@ fun MindNoteApp(
         NoteEditorDialog(
             note = editorNote,
             defaultScheduled = destination == Destination.SCHEDULED,
+            loadContent = { noteId -> viewModel.linesFor(noteId).joinToString("\n") { it.text } },
             onDismiss = {
                 editorVisible = false
                 scope.launch { addNoteFocusRequester.requestFocus() }
             },
-            onSave = {
-                viewModel.save(it)
+            onSave = { note, content ->
+                viewModel.save(note, content)
                 editorVisible = false
                 scope.launch { addNoteFocusRequester.requestFocus() }
+            }
+        )
+    }
+
+    if (addLineVisible) {
+        LineEditorDialog(
+            line = null,
+            onDismiss = { addLineVisible = false },
+            onSave = { text ->
+                openedNote?.let { viewModel.addLine(it.id, text) }
+                addLineVisible = false
+            }
+        )
+    }
+
+    lineEditor?.let { line ->
+        LineEditorDialog(
+            line = line,
+            onDismiss = { lineEditor = null },
+            onSave = { text ->
+                viewModel.updateLine(line, text)
+                lineEditor = null
+            }
+        )
+    }
+
+    selectedLineId?.let { lineId ->
+        activeLines.firstOrNull { it.id == lineId }?.let { line ->
+            LineDetailDialog(
+                line = line,
+                position = activeLines.indexOfFirst { it.id == lineId } + 1,
+                total = activeLines.size,
+                onDismiss = { selectedLineId = null },
+                onEdit = {
+                    selectedLineId = null
+                    lineEditor = line
+                },
+                onShare = { viewModel.shareLine(context, line) },
+                onImage = { onPickImage(line.id) },
+                onDeleteImage = {
+                    viewModel.removeLineImage(context, line)
+                    selectedLineId = null
+                },
+                onEditImageDescription = {
+                    selectedLineId = null
+                    imageDescriptionLine = line
+                }
+            )
+        }
+    }
+
+    if (pendingImageUri != null && pendingImageLineId != null) {
+        ImageDescriptionDialog(
+            onDismiss = onConsumeImage,
+            onSave = { description ->
+                viewModel.attachImage(
+                    context,
+                    pendingImageLineId,
+                    pendingImageUri,
+                    description
+                )
+                onConsumeImage()
+            }
+        )
+    }
+
+    imageDescriptionLine?.let { line ->
+        ImageDescriptionDialog(
+            initialDescription = line.imageDescription.orEmpty(),
+            onDismiss = { imageDescriptionLine = null },
+            onSave = { description ->
+                viewModel.updateImageDescription(line, description)
+                imageDescriptionLine = null
             }
         )
     }
@@ -384,7 +589,7 @@ fun MindNoteApp(
                 actionNote = null
             },
             onShare = {
-                ShareUtils.shareNote(context, note)
+                viewModel.shareNote(context, note)
                 actionNote = null
             },
             onDelete = {
@@ -454,6 +659,25 @@ fun MindNoteApp(
                 }) {
                     Text(stringResource(R.string.cancel))
                 }
+
+                if (exportWarningOpen) {
+                    AlertDialog(
+                        onDismissRequest = { exportWarningOpen = false },
+                        title = { Text(stringResource(R.string.export_images_notice_title)) },
+                        text = { Text(stringResource(R.string.export_images_notice)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                exportWarningOpen = false
+                                onExport()
+                            }) { Text(stringResource(R.string.export_notes)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { exportWarningOpen = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        }
+                    )
+                }
             }
         )
     }
@@ -500,6 +724,51 @@ fun MindNoteApp(
             }
         )
     }
+
+    if (contactOpen) {
+        ContactDeveloperDialog(
+            onDismiss = { contactOpen = false },
+            onFacebook = {
+                contactOpen = false
+                onOpenUrl(developerFacebookUrl)
+            },
+            onTelegram = {
+                contactOpen = false
+                onOpenUrl(developerTelegramUrl)
+            },
+            onEmail = {
+                contactOpen = false
+                onContact()
+            }
+        )
+    }
+}
+
+@Composable
+private fun ContactDeveloperDialog(
+    onDismiss: () -> Unit,
+    onFacebook: () -> Unit,
+    onTelegram: () -> Unit,
+    onEmail: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Email, contentDescription = null) },
+        title = { Text(stringResource(R.string.contact_developers)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.developer_name))
+                SettingsAction(Icons.Default.Language, stringResource(R.string.contact_facebook), onFacebook)
+                SettingsAction(Icons.Default.Share, stringResource(R.string.contact_telegram), onTelegram)
+                SettingsAction(Icons.Default.Email, stringResource(R.string.contact_email), onEmail)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.dismiss))
+            }
+        }
+    )
 }
 
 @Composable
@@ -532,6 +801,7 @@ private fun destinationOptions() = listOf(
 private fun HomeScreen(
     notes: List<Note>,
     displayedNotes: List<Note>,
+    lineSearchResults: List<LineSearchResult>,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onOpen: (Note) -> Unit,
@@ -540,6 +810,7 @@ private fun HomeScreen(
     onShare: (Note) -> Unit,
     onDelete: (Note) -> Unit,
     onTogglePin: (Note) -> Unit,
+    onOpenLineResult: (LineSearchResult) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scheduled = displayedNotes.filter {
@@ -557,8 +828,18 @@ private fun HomeScreen(
                 onQueryChange = onSearchQueryChange
             )
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (searchQuery.isNotBlank()) {
+            if (lineSearchResults.isEmpty()) {
+                item { EmptyState(stringResource(R.string.no_search_results)) }
+            } else {
+                item { SectionTitle(stringResource(R.string.search_line_results)) }
+                items(lineSearchResults, key = { it.line.id }) { result ->
+                    SearchLineCard(result, onOpenLineResult)
+                }
+            }
+        } else {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         SummaryCard(
                     title = pluralStringResource(R.plurals.notes_count, notes.size, notes.size),
                             icon = Icons.AutoMirrored.Filled.Note,
@@ -569,27 +850,28 @@ private fun HomeScreen(
                     icon = Icons.Default.Notifications,
                     modifier = Modifier.weight(1f)
                 )
+                }
             }
-        }
-        item { SectionTitle(stringResource(R.string.upcoming_reminders)) }
-        if (scheduled.isEmpty()) {
-            item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
-        } else {
-            items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+            item { SectionTitle(stringResource(R.string.upcoming_reminders)) }
+            if (scheduled.isEmpty()) {
+                item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
+            } else {
+                items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
+                    NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+                }
             }
-        }
-        item { SectionTitle(stringResource(R.string.recent_notes)) }
-        if (displayedNotes.isEmpty()) {
-            item {
-                EmptyState(
-                    stringResource(if (searchQuery.isBlank()) R.string.empty_notes else R.string.no_search_results),
-                    if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
-                )
-            }
-        } else {
-            items(displayedNotes.take(8), key = { "recent-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+            item { SectionTitle(stringResource(R.string.recent_notes)) }
+            if (displayedNotes.isEmpty()) {
+                item {
+                    EmptyState(
+                        stringResource(R.string.empty_notes),
+                        stringResource(R.string.empty_notes_hint)
+                    )
+                }
+            } else {
+                items(displayedNotes.take(8), key = { "recent-${it.id}" }) {
+                    NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+                }
             }
         }
         item { Spacer(Modifier.height(80.dp)) }
@@ -648,6 +930,7 @@ private fun NotesScreen(
                     if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
                 )
             }
+
         }
         return
     }
@@ -678,6 +961,194 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun SearchLineCard(
+    result: LineSearchResult,
+    onOpen: (LineSearchResult) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = { onOpen(result) }, onLongClick = null)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+            }
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                result.noteTitle.ifBlank { stringResource(R.string.untitled_note) },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                result.line.text.ifBlank { stringResource(R.string.empty_line) },
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                stringResource(R.string.search_line_position, result.line.position + 1),
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteLinesScreen(
+    note: Note,
+    lines: List<NoteLine>,
+    selectedIds: Set<Long>,
+    onOpen: (NoteLine) -> Unit,
+    onEdit: (NoteLine) -> Unit,
+    onDelete: (NoteLine) -> Unit,
+    onMoveUp: (NoteLine) -> Unit,
+    onMoveDown: (NoteLine) -> Unit,
+    onShare: (NoteLine) -> Unit,
+    onImage: (NoteLine) -> Unit,
+    onToggleSelected: (NoteLine) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                note.title.ifBlank { stringResource(R.string.untitled_note) },
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        items(lines, key = NoteLine::id) { line ->
+            NoteLineCard(
+                line = line,
+                total = lines.size,
+                selected = line.id in selectedIds,
+                onOpen = onOpen,
+                onEdit = onEdit,
+                onDelete = onDelete,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onShare = onShare,
+                onImage = onImage,
+                onToggleSelected = onToggleSelected
+            )
+        }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoteLineCard(
+    line: NoteLine,
+    total: Int,
+    selected: Boolean,
+    onOpen: (NoteLine) -> Unit,
+    onEdit: (NoteLine) -> Unit,
+    onDelete: (NoteLine) -> Unit,
+    onMoveUp: (NoteLine) -> Unit,
+    onMoveDown: (NoteLine) -> Unit,
+    onShare: (NoteLine) -> Unit,
+    onImage: (NoteLine) -> Unit,
+    onToggleSelected: (NoteLine) -> Unit
+) {
+    val edit = stringResource(R.string.edit_line)
+    val delete = stringResource(R.string.delete_line)
+    val up = stringResource(R.string.move_line_up)
+    val down = stringResource(R.string.move_line_down)
+    val share = stringResource(R.string.share_line)
+    val image = stringResource(R.string.add_change_image)
+    val select = stringResource(R.string.select_line)
+    val plainDescription = stringResource(
+        R.string.line_accessibility_plain,
+        line.position + 1,
+        total,
+        line.text.ifBlank { stringResource(R.string.empty_line) }
+    )
+    val description = stringResource(
+        R.string.line_accessibility,
+        line.position + 1,
+        total,
+        line.text.ifBlank { stringResource(R.string.empty_line) },
+        line.imageDescription?.takeIf(String::isNotBlank)
+            ?: stringResource(R.string.image_without_description)
+    )
+    val selectedState = stringResource(
+        if (selected) R.string.line_selected else R.string.line_not_selected
+    )
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { onOpen(line) },
+                onLongClick = { onToggleSelected(line) }
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (line.imageFile != null) description else plainDescription
+                stateDescription = selectedState
+                customActions = listOf(
+                    CustomAccessibilityAction(edit) { onEdit(line); true },
+                    CustomAccessibilityAction(delete) { onDelete(line); true },
+                    CustomAccessibilityAction(up) { onMoveUp(line); true },
+                    CustomAccessibilityAction(down) { onMoveDown(line); true },
+                    CustomAccessibilityAction(share) { onShare(line); true },
+                    CustomAccessibilityAction(image) { onImage(line); true },
+                    CustomAccessibilityAction(select) { onToggleSelected(line); true }
+                )
+                role = Role.Button
+            }
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                line.text.ifBlank { stringResource(R.string.empty_line) },
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                stringResource(R.string.line_position, line.position + 1, total),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit
+) {
+    NavigationBar {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                pluralStringResource(R.plurals.selected_lines_count, count, count),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            Row {
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_selected))
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_selected))
+                }
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cancel_selection))
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -745,16 +1216,6 @@ private fun NoteCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-            }
-            if (note.content.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    note.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             if (note.isScheduled && note.scheduledAt != null) {
                 Spacer(Modifier.height(10.dp))
@@ -1084,18 +1545,179 @@ private fun NoteActionSheet(
     }
 }
 
+@Composable
+private fun LineEditorDialog(
+    line: NoteLine?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var text by rememberSaveable { mutableStateOf(line?.text.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (line == null) R.string.add_line else R.string.edit_line
+                )
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(NoteJson.MAX_CONTENT_LENGTH) },
+                label = { Text(stringResource(R.string.line_text)) },
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onSave(text) }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun ImageDescriptionDialog(
+    initialDescription: String = "",
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var description by rememberSaveable { mutableStateOf(initialDescription) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.image_description_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.image_description_help))
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = {
+                        description = it.take(NoteJson.MAX_IMAGE_DESCRIPTION_LENGTH)
+                    },
+                    label = { Text(stringResource(R.string.image_description)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(description.trim()) },
+                enabled = description.isNotBlank()
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSave("") }) {
+                    Text(stringResource(R.string.without_description))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun LineDetailDialog(
+    line: NoteLine,
+    position: Int,
+    total: Int,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+    onImage: () -> Unit,
+    onDeleteImage: () -> Unit,
+    onEditImageDescription: () -> Unit
+) {
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(null, line.imageFile) {
+        value = line.imageFile?.let { name ->
+            withContext(Dispatchers.IO) {
+                LineImageStore.file(context, name)
+                    .takeIf { it.exists() }
+                    ?.let { BitmapFactory.decodeFile(it.absolutePath) }
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.AutoMirrored.Filled.Note, contentDescription = null) },
+        title = { Text(stringResource(R.string.line_detail_title, position, total)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(line.text.ifBlank { stringResource(R.string.empty_line) })
+                if (bitmap != null) {
+                    Text(
+                        line.imageDescription?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.image_without_description),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Image(
+                        bitmap = bitmap!!.asImageBitmap(),
+                        contentDescription = line.imageDescription?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.image_without_description),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onEdit) {
+                Text(stringResource(R.string.edit_line))
+            }
+        },
+        dismissButton = {
+            Row {
+                IconButton(onClick = onImage) {
+                    Icon(Icons.Default.Image, contentDescription = stringResource(R.string.add_change_image))
+                }
+                if (line.imageFile != null) {
+                    IconButton(onClick = onEditImageDescription) {
+                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_image_description))
+                    }
+                    IconButton(onClick = onDeleteImage) {
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_image))
+                    }
+                }
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_line))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.dismiss))
+                }
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NoteEditorDialog(
     note: Note?,
     defaultScheduled: Boolean,
+    loadContent: suspend (Long) -> String,
     onDismiss: () -> Unit,
-    onSave: (Note) -> Unit
+    onSave: (Note, String) -> Unit
 ) {
     val context = LocalContext.current
     val existing = note
     var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
-    var content by rememberSaveable { mutableStateOf(existing?.content.orEmpty()) }
+    var content by rememberSaveable { mutableStateOf("") }
+    val existingContent by produceState("", existing?.id) {
+        value = existing?.id?.let { loadContent(it) }.orEmpty()
+    }
+    LaunchedEffect(existingContent, existing?.id) {
+        content = existingContent
+    }
     var scheduled by rememberSaveable { mutableStateOf(existing?.isScheduled ?: defaultScheduled) }
     var scheduledAt by rememberSaveable {
         mutableLongStateOf(
@@ -1201,18 +1823,17 @@ private fun NoteEditorDialog(
                 } else {
                     val base = existing ?: Note(
                         title = "",
-                        content = "",
                         createdAt = 0,
                         updatedAt = 0
                     )
                     onSave(
                         base.copy(
                             title = title.trim(),
-                            content = content.trim(),
                             isScheduled = scheduled,
                             scheduledAt = if (scheduled) scheduledAt else null,
                             scheduledZoneId = scheduledZoneId
-                        )
+                        ),
+                        content
                     )
                 }
             }) { Text(stringResource(R.string.save)) }
