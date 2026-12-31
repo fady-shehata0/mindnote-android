@@ -140,6 +140,7 @@ import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.mindnote.app.io.LineImageStore
+import com.mindnote.app.io.TextNoteParser
 import com.mindnote.app.reminder.RepeatRule
 
 private enum class Destination {
@@ -185,6 +186,7 @@ fun MindNoteApp(
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
+    val preparedTextImport by viewModel.preparedTextImport.collectAsStateWithLifecycle()
     val activeLines by viewModel.activeLines.collectAsStateWithLifecycle()
     val showLineNumbers by viewModel.showLineNumbers.collectAsStateWithLifecycle()
     val shareImagesWithLines by viewModel.shareImagesWithLines.collectAsStateWithLifecycle()
@@ -691,6 +693,26 @@ fun MindNoteApp(
                             TextButton(onClick = { exportWarningOpen = false }) {
                                 Text(stringResource(R.string.cancel))
                             }
+                        }
+                    )
+                }
+
+                if (pendingImportUri != null && preparedTextImport != null) {
+                    val textImport = preparedTextImport!!
+                    TextImportDialog(
+                        title = textImport.title,
+                        lineCount = textImport.lines.size,
+                        onDismiss = {
+                            viewModel.clearPreparedImport()
+                            onConsumeImport()
+                        },
+                        onSingle = {
+                            viewModel.importPreparedText(split = false)
+                            onConsumeImport()
+                        },
+                        onSplit = { delimiter ->
+                            viewModel.importPreparedText(split = true, delimiter = delimiter)
+                            onConsumeImport()
                         }
                     )
                 }
@@ -1670,6 +1692,7 @@ private fun ImageDescriptionDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+
         },
         confirmButton = {
             Button(
@@ -1681,6 +1704,51 @@ private fun ImageDescriptionDialog(
             Row {
                 TextButton(onClick = { onSave("") }) {
                     Text(stringResource(R.string.without_description))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun TextImportDialog(
+    title: String,
+    lineCount: Int,
+    onDismiss: () -> Unit,
+    onSingle: () -> Unit,
+    onSplit: (String) -> Unit
+) {
+    var delimiter by rememberSaveable { mutableStateOf("---") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.import_text_large)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.import_text_count, title, lineCount))
+                if (lineCount > TextNoteParser.LONG_TEXT_LIMIT) {
+                    OutlinedTextField(
+                        value = delimiter,
+                        onValueChange = { delimiter = it },
+                        label = { Text(stringResource(R.string.split_delimiter)) },
+                        singleLine = true
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSingle) {
+                Text(stringResource(R.string.one_long_note))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (lineCount > TextNoteParser.LONG_TEXT_LIMIT) {
+                    TextButton(onClick = { onSplit(delimiter) }) {
+                        Text(stringResource(R.string.split_notes))
+                    }
                 }
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))

@@ -127,6 +127,11 @@
     <string name="waiting_for_backup">Waiting for the weekly backup</string>
     <string name="backups_channel">MindNote backups</string>
     <string name="backup_success">MindNote backup completed</string>
+    <string name="import_text_large">Import text file</string>
+    <string name="import_text_count">%1$s contains %2$d lines. Choose how to import it.</string>
+    <string name="split_delimiter">Split delimiter</string>
+    <string name="one_long_note">One long note</string>
+    <string name="split_notes">Split into notes</string>
     <string name="add_repeat">Repeat reminder</string>
     <string name="cancel_repeat">Cancel repeat</string>
     <string name="contact_subject">MindNote feedback</string>

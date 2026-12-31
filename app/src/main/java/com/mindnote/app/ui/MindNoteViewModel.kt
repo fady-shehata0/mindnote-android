@@ -19,6 +19,8 @@ import com.mindnote.app.io.ShareUtils
 import com.mindnote.app.io.LineImageStore
 import com.mindnote.app.io.NotePackage
 import com.mindnote.app.io.PackageImport
+import com.mindnote.app.io.TextImport
+import com.mindnote.app.io.TextNoteParser
 import com.mindnote.app.reminder.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -78,6 +80,8 @@ class MindNoteViewModel(
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
     private val _preparedImport = MutableStateFlow<PackageImport?>(null)
     val preparedImport = _preparedImport.asStateFlow()
+    private val _preparedTextImport = MutableStateFlow<TextImport?>(null)
+    val preparedTextImport = _preparedTextImport.asStateFlow()
     private val _activeNoteId = MutableStateFlow<Long?>(null)
     val activeLines: StateFlow<List<NoteLine>> = _activeNoteId
         .flatMapLatest { noteId ->
@@ -285,7 +289,13 @@ class MindNoteViewModel(
     suspend fun prepareImport(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val imported = readImport(context, uri)
-            _preparedImport.value = imported
+            if (imported is TextImport) {
+                _preparedTextImport.value = imported
+                _preparedImport.value = null
+            } else {
+                _preparedImport.value = imported as PackageImport
+                _preparedTextImport.value = null
+            }
             true
         }.getOrElse {
             _message.value = UiMessage.IMPORT_FAILED
@@ -317,9 +327,10 @@ class MindNoteViewModel(
 
     fun clearPreparedImport() {
         _preparedImport.value = null
+        _preparedTextImport.value = null
     }
 
-    private fun readImport(context: Context, uri: Uri): PackageImport {
+    private fun readImport(context: Context, uri: Uri): Any {
                 val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw IllegalArgumentException("Unreadable file")
                 descriptor.use {
@@ -338,7 +349,60 @@ class MindNoteViewModel(
                     }
                     output.toByteArray()
                 } ?: throw IllegalArgumentException("Unreadable file")
-                return NotePackage.read(bytes)
+                return try {
+                    NotePackage.read(bytes)
+                } catch (error: IllegalArgumentException) {
+                    val displayName = context.contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else "Imported text"
+                    } ?: "Imported text"
+                    TextImport(TextNoteParser.title(displayName), TextNoteParser.parse(displayName, bytes.toString(Charsets.UTF_8)))
+                } catch (error: Exception) {
+                    throw error
+                }
+    }
+
+    fun importPreparedText(split: Boolean, delimiter: String = "---") {
+        val text = _preparedTextImport.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val groups = if (split && text.lines.size > TextNoteParser.LONG_TEXT_LIMIT) {
+                    TextNoteParser.split(text.lines, delimiter)
+                } else {
+                    listOf(text.lines)
+                }
+                val now = System.currentTimeMillis()
+                val imports = groups.mapIndexed { index, lines ->
+                    NoteImport(
+                        Note(
+                            title = if (index == 0) text.title else "${text.title} (${index + 1})",
+                            createdAt = now,
+                            updatedAt = now
+                        ),
+                        lines.mapIndexed { position, value ->
+                            NoteLine(
+                                noteId = 0,
+                                position = position,
+                                text = value,
+                                createdAt = now,
+                                updatedAt = now
+                            )
+                        }
+                    )
+                }
+                repository.saveAll(imports)
+            }.onSuccess {
+                _preparedTextImport.value = null
+                _message.value = UiMessage.IMPORTED
+            }.onFailure {
+                _message.value = UiMessage.IMPORT_FAILED
+            }
+        }
     }
 
     fun exportNotes(context: Context, uri: Uri) {

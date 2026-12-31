@@ -88,7 +88,7 @@ class MainActivity : AppCompatActivity() {
                     requestedNoteId = requestedNoteId,
                     onConsumeImport = { pendingImportUri = null },
                     onConsumeRequestedNote = { requestedNoteId = null },
-                    onImport = { importLauncher.launch(arrayOf("application/json", "application/x-mindnote")) },
+                    onImport = { importLauncher.launch(arrayOf("application/json", "application/x-mindnote", "application/zip", "text/plain")) },
                     onExport = { exportLauncher.launch("mindnote-${System.currentTimeMillis()}.mindnote") },
                     onLanguageSelected = ::changeLanguage,
                     onShareApp = ::shareApp,
