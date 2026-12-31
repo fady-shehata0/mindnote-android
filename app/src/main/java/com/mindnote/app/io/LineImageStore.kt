@@ -52,6 +52,21 @@ object LineImageStore {
         if (name != null) file(context, name).delete()
     }
 
+    fun install(context: Context, name: String, bytes: ByteArray) {
+        requireSafeName(name)
+        directory(context).mkdirs()
+        val file = File(directory(context), name)
+        file.outputStream().use { it.write(bytes) }
+    }
+
+    fun nextName(): String = "${UUID.randomUUID()}.jpg"
+
+    private fun requireSafeName(name: String) {
+        require(name == File(name).name && Regex("""[A-Za-z0-9._-]+\\.jpg""").matches(name)) {
+            "Invalid image filename"
+        }
+    }
+
     fun cleanupOrphans(context: Context, usedNames: Set<String>) {
         directory(context).listFiles().orEmpty()
             .asSequence()

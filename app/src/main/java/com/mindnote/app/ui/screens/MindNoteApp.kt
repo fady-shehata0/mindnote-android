@@ -648,8 +648,8 @@ fun MindNoteApp(
                 Text(
                     pluralStringResource(
                         R.plurals.confirm_import_count,
-                        preparedImport.orEmpty().size,
-                        preparedImport.orEmpty().size
+                        preparedImport?.notes.orEmpty().size,
+                        preparedImport?.notes.orEmpty().size
                     )
                 )
             },

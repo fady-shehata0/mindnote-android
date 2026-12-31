@@ -11,17 +11,19 @@ import org.json.JSONObject
 object NoteJson {
     private const val FORMAT = "mindnote"
     const val SCHEMA_VERSION = 3
+    const val MAX_SCHEMA_VERSION = 4
     private const val MIN_SCHEMA_VERSION = 1
     const val MAX_IMPORT_BYTES = 5L * 1024L * 1024L
     private const val MAX_NOTES = 5_000
 
     fun encode(
         notes: List<Note>,
-        linesByNote: Map<Long, List<NoteLine>> = emptyMap()
+        linesByNote: Map<Long, List<NoteLine>> = emptyMap(),
+        schemaVersion: Int = SCHEMA_VERSION
     ): String {
         val root = JSONObject()
             .put("format", FORMAT)
-            .put("schema_version", SCHEMA_VERSION)
+            .put("schema_version", schemaVersion)
             .put("app_version", BuildConfig.VERSION_NAME)
             .put("exported_at", System.currentTimeMillis())
             .put(
@@ -51,6 +53,9 @@ object NoteJson {
                                                         put("position", line.position)
                                                         put("text", line.text)
                                                         put("imageDescription", line.imageDescription.orEmpty())
+                                                        if (line.imageFile != null) {
+                                                            put("imageFile", line.imageFile)
+                                                        }
                                                         put("hadImage", line.imageFile != null)
                                                     }
                                                 )
@@ -73,7 +78,7 @@ object NoteJson {
         } else {
             root.optInt("version", -1)
         }
-        require(schemaVersion in MIN_SCHEMA_VERSION..SCHEMA_VERSION) {
+        require(schemaVersion in MIN_SCHEMA_VERSION..MAX_SCHEMA_VERSION) {
             "Unsupported note schema version: $schemaVersion"
         }
         val array = root.optJSONArray("notes") ?: throw IllegalArgumentException("Missing notes")
@@ -123,7 +128,13 @@ object NoteJson {
                         "Note ${noteIndex + 1} line ${lineIndex + 1} image description exceeds " +
                             "$MAX_IMAGE_DESCRIPTION_LENGTH characters"
                     }
-                    add(LineImport(text, description))
+                    add(
+                        LineImport(
+                            text,
+                            description,
+                            line.optString("imageFile").takeIf(String::isNotBlank)
+                        )
+                    )
                 }
             }
         }
@@ -153,6 +164,7 @@ object NoteJson {
                 position = position,
                 text = line.text,
                 imageDescription = line.imageDescription,
+                imageFile = line.imageFile,
                 createdAt = createdAt,
                 updatedAt = updatedAt
             )
@@ -162,7 +174,8 @@ object NoteJson {
 
     private data class LineImport(
         val text: String,
-        val imageDescription: String?
+        val imageDescription: String?,
+        val imageFile: String? = null
     )
 
     const val MAX_TITLE_LENGTH = 160
