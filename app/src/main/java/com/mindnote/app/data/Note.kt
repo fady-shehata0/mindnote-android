@@ -25,5 +25,11 @@ data class Note(
     val scheduledZoneId: String = ZoneId.systemDefault().id,
     val reminderDelivered: Boolean = false,
     @ColumnInfo(defaultValue = "0")
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val repeatRule: String? = null,
+    val repeatUntil: Long? = null,
+    @ColumnInfo(index = true)
+    val folderId: Long? = null,
+    @ColumnInfo(defaultValue = "0")
+    val isLocked: Boolean = false
 )

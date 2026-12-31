@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.time.ZoneId
 
-@Database(entities = [Note::class, NoteLine::class], version = 4, exportSchema = true)
+@Database(entities = [Note::class, NoteLine::class, Folder::class], version = 5, exportSchema = true)
 abstract class MindNoteDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 
@@ -22,7 +22,7 @@ abstract class MindNoteDatabase : RoomDatabase() {
                 MindNoteDatabase::class.java,
                 "mindnote.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { instance = it }
         }
@@ -31,6 +31,21 @@ abstract class MindNoteDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE notes ADD COLUMN scheduledZoneId TEXT NOT NULL DEFAULT 'UTC'"
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN repeatRule TEXT")
+                db.execSQL("ALTER TABLE notes ADD COLUMN repeatUntil INTEGER")
+                db.execSQL("ALTER TABLE notes ADD COLUMN folderId INTEGER")
+                db.execSQL("ALTER TABLE notes ADD COLUMN isLocked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId ON notes(folderId)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS folders (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, position INTEGER NOT NULL, createdAt INTEGER NOT NULL)"
                 )
             }
         }
@@ -63,6 +78,7 @@ abstract class MindNoteDatabase : RoomDatabase() {
                             )
                         }
                     }
+
                 }
 
                 db.execSQL(

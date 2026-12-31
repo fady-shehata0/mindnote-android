@@ -127,6 +127,8 @@
     <string name="waiting_for_backup">بانتظار النسخة الأسبوعية</string>
     <string name="backups_channel">نسخ MindNote الاحتياطية</string>
     <string name="backup_success">اكتملت نسخة MindNote الاحتياطية</string>
+    <string name="add_repeat">تكرار التذكير</string>
+    <string name="cancel_repeat">إلغاء التكرار</string>
     <string name="contact_subject">ملاحظات حول MindNote</string>
     <string name="store_url">https://github.com/fady-shehata0/mindnote-android/releases/latest</string>
     <string name="untitled_note">ملاحظة بلا عنوان</string>

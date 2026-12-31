@@ -140,6 +140,7 @@ import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.mindnote.app.io.LineImageStore
+import com.mindnote.app.reminder.RepeatRule
 
 private enum class Destination {
     HOME,
@@ -1794,6 +1795,7 @@ private fun NoteEditorDialog(
     var datePickerOpen by remember { mutableStateOf(false) }
     var timePickerOpen by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var repeatRule by rememberSaveable { mutableStateOf(existing?.repeatRule) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1848,6 +1850,22 @@ private fun NoteEditorDialog(
                     )
                 }
                 if (scheduled) {
+                    OutlinedButton(onClick = {
+                        repeatRule = when (repeatRule) {
+                            null -> "DAILY"
+                            "DAILY" -> "WEEKLY:${java.time.DayOfWeek.from(java.time.Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault())).value}"
+                            else -> null
+                        }
+                    }) {
+                        Text(
+                            if (repeatRule == null) stringResource(R.string.add_repeat)
+                            else RepeatRule.description(repeatRule).ifBlank {
+                                stringResource(R.string.cancel_repeat)
+                            }
+                        )
+                    }
+                }
+                if (scheduled) {
                     OutlinedButton(
                         onClick = { datePickerOpen = true },
                         modifier = Modifier
@@ -1895,7 +1913,8 @@ private fun NoteEditorDialog(
                             title = title.trim(),
                             isScheduled = scheduled,
                             scheduledAt = if (scheduled) scheduledAt else null,
-                            scheduledZoneId = scheduledZoneId
+                            scheduledZoneId = scheduledZoneId,
+                            repeatRule = repeatRule?.takeIf { scheduled }
                         ),
                         content
                     )
