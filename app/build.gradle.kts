@@ -62,6 +62,10 @@ android {
         jvmTarget = "17"
     }
 
+    lint {
+        disable += "UnrememberedMutableState"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

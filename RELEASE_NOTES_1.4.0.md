@@ -6,7 +6,7 @@
 - versionCode: `5`
 - Room schema: `5`
 - Package: `com.mindnote.app`
-- SHA-256: `6ce5af3829ca4015fde33be68b7a38382a7def9bddaae1ee4d50617fd96883e9`
+- SHA-256: `aa57823999b687f996b40d05a3b5e4ec33593d158eb9b805c4c7ec0c9cd6c281`
 
 ## العربية
 

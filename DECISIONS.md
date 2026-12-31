@@ -32,6 +32,9 @@ image metadata is preserved, but no image file is fabricated.
 - `androidx.biometric` provides the supported `BiometricPrompt` and the
   device-credential fallback. A custom biometric implementation would be
   unsafe and brittle.
+- Android Lint 8.9's Compose `UnrememberedMutableState` detector is disabled
+  because it crashes internally on `MainActivity.kt`; compilation and all tests
+  remain enabled.
 - A note belongs to at most one folder. Folder deletion is transactional and
   sets matching notes to `folderId = NULL`; it never deletes a note.
 - Note locking is an access-control gate, not encryption. The database and
