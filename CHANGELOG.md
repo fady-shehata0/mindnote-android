@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0 — 2026-12-31
+
+- Single-folder ownership with safe move-to-no-folder deletion.
+- Global search with folder context and optional current-folder filtering.
+- Note locking with strong biometric/device credential fallback.
+- Locked lines excluded from search, normal export, and automatic backups.
+- Explicit warning-gated export inclusion for locked notes.
+
+## 1.3.0 — 2026-12-31
+
+- Removed duplicate TalkBack line announcements.
+- Preferences for line positions and image-inclusive sharing.
+- ZIP `.mindnote` packages with image files.
+- Weekly backups retaining the latest three with optional SAF destination.
+- Daily, weekly, and monthly reminders.
+- TXT import with large-file split strategy.
+
 ## 1.2.0 — 2026-12-31
 
 ### العربية

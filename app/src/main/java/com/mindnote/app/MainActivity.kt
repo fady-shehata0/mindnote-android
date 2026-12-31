@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +22,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mindnote.app.data.LanguageMode
+import com.mindnote.app.data.Note
 import com.mindnote.app.reminder.ReminderReceiver
 import com.mindnote.app.ui.MindNoteViewModel
 import com.mindnote.app.ui.theme.MindNoteTheme
@@ -108,6 +112,7 @@ class MainActivity : AppCompatActivity() {
                     backupFolderUri = (application as MindNoteApplication).preferences.backupFolderUri,
                     lastBackupTime = (application as MindNoteApplication).preferences.lastBackupTime,
                     lastBackupResult = (application as MindNoteApplication).preferences.lastBackupResult,
+                    onAuthenticate = ::authenticate,
                     permissionRevision = permissionRevision
                 )
             }
@@ -166,6 +171,40 @@ class MainActivity : AppCompatActivity() {
     private fun pickImage(lineId: Long) {
         pendingImageLineId = lineId
         imageLauncher.launch(arrayOf("image/*"))
+    }
+
+    private fun authenticate(note: Note, onSuccess: () -> Unit) {
+        if (!note.isLocked) {
+            onSuccess()
+            return
+        }
+        val authenticators =
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val manager = BiometricManager.from(this)
+        if (
+            manager.canAuthenticate(authenticators) !=
+                BiometricManager.BIOMETRIC_SUCCESS
+        ) {
+            noteViewModel.showLockUnavailable()
+            return
+        }
+        BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    result: BiometricPrompt.AuthenticationResult
+                ) {
+                    onSuccess()
+                }
+            }
+        ).authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle(getString(R.string.unlock_note))
+                .setAllowedAuthenticators(authenticators)
+                .build()
+        )
     }
 
     private fun openBatterySettings() {

@@ -36,6 +36,7 @@ object NoteJson {
                                 put("createdAt", note.createdAt)
                                 put("updatedAt", note.updatedAt)
                                 put("isPinned", note.isPinned)
+                                put("isLocked", note.isLocked)
                                 put("isScheduled", note.isScheduled)
                                 if (note.scheduledAt != null) put("scheduledAt", note.scheduledAt)
                                 if (note.isScheduled) {
@@ -156,7 +157,8 @@ object NoteJson {
             isScheduled = isScheduled,
             scheduledAt = scheduledAt.takeIf { isScheduled },
             scheduledZoneId = value.optString("scheduledZoneId", "UTC"),
-            isPinned = value.optBoolean("isPinned", false)
+            isPinned = value.optBoolean("isPinned", false),
+            isLocked = value.optBoolean("isLocked", false)
         )
         val lines = lineTextsAndMetadata.mapIndexed { position, line ->
             NoteLine(

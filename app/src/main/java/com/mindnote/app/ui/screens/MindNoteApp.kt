@@ -178,6 +178,7 @@ fun MindNoteApp(
     backupFolderUri: String?,
     lastBackupTime: Long,
     lastBackupResult: String,
+    onAuthenticate: (Note, () -> Unit) -> Unit,
     permissionRevision: Int
 ) {
     val context = LocalContext.current
@@ -194,6 +195,7 @@ fun MindNoteApp(
     val activeLines by viewModel.activeLines.collectAsStateWithLifecycle()
     val showLineNumbers by viewModel.showLineNumbers.collectAsStateWithLifecycle()
     val shareImagesWithLines by viewModel.shareImagesWithLines.collectAsStateWithLifecycle()
+    val includeLockedExport by viewModel.includeLockedExport.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -233,9 +235,11 @@ fun MindNoteApp(
     LaunchedEffect(requestedNoteId, notes) {
         if (requestedNoteId != null) {
             notes.firstOrNull { it.id == requestedNoteId }?.let {
-                editorNote = it
-                editorVisible = true
-                onConsumeRequestedNote()
+                onAuthenticate(it) {
+                    openedNote = it
+                    viewModel.openNote(it.id)
+                    onConsumeRequestedNote()
+                }
             }
 
         }
@@ -257,6 +261,7 @@ fun MindNoteApp(
             UiMessage.EXPORTED -> stringResource(R.string.message_exported)
             UiMessage.IMPORT_FAILED -> stringResource(R.string.message_import_failed)
             UiMessage.EXPORT_FAILED -> stringResource(R.string.message_export_failed)
+            UiMessage.LOCK_UNAVAILABLE -> stringResource(R.string.lock_unavailable)
         }
     }
     LaunchedEffect(message, localizedMessage) {
@@ -438,16 +443,16 @@ fun MindNoteApp(
                 lineSearchResults = lineSearchResults,
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
-                onOpen = {
-                    openedNote = it
-                    viewModel.openNote(it.id)
-                },
+                onOpen = { note -> onAuthenticate(note) {
+                    openedNote = note
+                    viewModel.openNote(note.id)
+                } },
                 onLongPress = { actionNote = it },
-                onEdit = {
-                    editorNote = it
+                onEdit = { note -> onAuthenticate(note) {
+                    editorNote = note
                     editorVisible = true
-                },
-                onShare = { viewModel.shareNote(context, it) },
+                } },
+                onShare = { note -> onAuthenticate(note) { viewModel.shareNote(context, note) } },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 onOpenLineResult = { result ->
@@ -467,16 +472,16 @@ fun MindNoteApp(
                 onClearFolder = { currentFolder = null },
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
-                onOpen = {
-                    openedNote = it
-                    viewModel.openNote(it.id)
-                },
+                onOpen = { note -> onAuthenticate(note) {
+                    openedNote = note
+                    viewModel.openNote(note.id)
+                } },
                 onLongPress = { actionNote = it },
-                onEdit = {
-                    editorNote = it
+                onEdit = { note -> onAuthenticate(note) {
+                    editorNote = note
                     editorVisible = true
-                },
-                onShare = { viewModel.shareNote(context, it) },
+                } },
+                onShare = { note -> onAuthenticate(note) { viewModel.shareNote(context, note) } },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -485,16 +490,16 @@ fun MindNoteApp(
                 notes = searchResults.filter { it.isScheduled }.sortedBy { it.scheduledAt },
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
-                onOpen = {
-                    openedNote = it
-                    viewModel.openNote(it.id)
-                },
+                onOpen = { note -> onAuthenticate(note) {
+                    openedNote = note
+                    viewModel.openNote(note.id)
+                } },
                 onLongPress = { actionNote = it },
-                onEdit = {
-                    editorNote = it
+                onEdit = { note -> onAuthenticate(note) {
+                    editorNote = note
                     editorVisible = true
-                },
-                onShare = { viewModel.shareNote(context, it) },
+                } },
+                onShare = { note -> onAuthenticate(note) { viewModel.shareNote(context, note) } },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -666,12 +671,14 @@ fun MindNoteApp(
             note = note,
             onDismiss = { actionNote = null },
             onEdit = {
-                editorNote = note
-                editorVisible = true
+                onAuthenticate(note) {
+                    editorNote = note
+                    editorVisible = true
+                }
                 actionNote = null
             },
             onShare = {
-                viewModel.shareNote(context, note)
+                onAuthenticate(note) { viewModel.shareNote(context, note) }
                 actionNote = null
             },
             onDelete = {
@@ -684,6 +691,12 @@ fun MindNoteApp(
             },
             onMove = {
                 moveNoteCandidate = note
+                actionNote = null
+            },
+            onToggleLock = {
+                onAuthenticate(note.copy(isLocked = true)) {
+                    viewModel.toggleLocked(note)
+                }
                 actionNote = null
             }
         )
@@ -759,13 +772,33 @@ fun MindNoteApp(
                 }
 
                 if (exportWarningOpen) {
+                    var includeLocked by rememberSaveable { mutableStateOf(includeLockedExport) }
                     AlertDialog(
                         onDismissRequest = { exportWarningOpen = false },
                         title = { Text(stringResource(R.string.export_images_notice_title)) },
-                        text = { Text(stringResource(R.string.export_images_notice)) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(R.string.export_images_notice))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = includeLocked,
+                                        onCheckedChange = { includeLocked = it }
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.include_locked_export))
+                                }
+                                if (includeLocked) {
+                                    Text(
+                                        stringResource(R.string.include_locked_warning),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        },
                         confirmButton = {
                             TextButton(onClick = {
                                 exportWarningOpen = false
+                                viewModel.setIncludeLockedExport(includeLocked)
                                 onExport()
                             }) { Text(stringResource(R.string.export_notes)) }
                         },
@@ -1485,6 +1518,14 @@ private fun NoteCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                if (note.isLocked) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.locked_note),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             if (note.isScheduled && note.scheduledAt != null) {
                 Spacer(Modifier.height(10.dp))
@@ -1736,6 +1777,12 @@ private fun SettingsScreen(
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium
             )
+            Text(
+                stringResource(R.string.lock_is_not_encryption),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -1817,7 +1864,8 @@ private fun NoteActionSheet(
     onShare: () -> Unit,
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
-    onMove: () -> Unit
+    onMove: () -> Unit,
+    onToggleLock: () -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
     ModalBottomSheet(
@@ -1854,6 +1902,13 @@ private fun NoteActionSheet(
             modifier = Modifier.combinedClickable(onClick = onMove, onLongClick = null),
             headlineContent = { Text(stringResource(R.string.move_to_folder)) },
             leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onToggleLock, onLongClick = null),
+            headlineContent = {
+                Text(stringResource(if (note.isLocked) R.string.unlock_setting else R.string.lock_note))
+            },
+            leadingContent = { Icon(Icons.Default.Settings, contentDescription = null) }
         )
         ListItem(
             modifier = Modifier.combinedClickable(onClick = onDelete, onLongClick = null),

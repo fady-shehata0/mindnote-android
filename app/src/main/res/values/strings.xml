@@ -142,6 +142,14 @@
     <string name="no_folder">No folder</string>
     <string name="folder_filter">Folder: %1$s — clear filter</string>
     <string name="folder_name_value">Folder: %1$s</string>
+    <string name="lock_note">Lock note</string>
+    <string name="unlock_setting">Unlock note setting</string>
+    <string name="unlock_note">Unlock note</string>
+    <string name="lock_unavailable">No biometric or device screen lock is available. Enable one in system settings first.</string>
+    <string name="include_locked_export">Include locked notes</string>
+    <string name="include_locked_warning">Locked notes will be exported as readable files. This removes the access gate from that copy.</string>
+    <string name="lock_is_not_encryption">Lock hides this note until device authentication. It does not encrypt the note.</string>
+    <string name="locked_note">Locked note</string>
     <string name="add_repeat">Repeat reminder</string>
     <string name="cancel_repeat">Cancel repeat</string>
     <string name="contact_subject">MindNote feedback</string>

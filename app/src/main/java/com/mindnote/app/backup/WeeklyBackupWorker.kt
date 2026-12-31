@@ -25,7 +25,7 @@ class WeeklyBackupWorker(
             val lines = notes.associate { note ->
                 note.id to app.repository.linesFor(note.id)
             }
-            val unlocked = notes
+            val unlocked = notes.filterNot { it.isLocked }
             val unlockedIds = unlocked.mapTo(hashSetOf()) { it.id }
             val unlockedLines = lines.filterKeys(unlockedIds::contains)
             val images = unlockedLines.values.flatten()

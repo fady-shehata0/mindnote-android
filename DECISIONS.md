@@ -25,6 +25,21 @@ Image bytes remain in `filesDir/lines`; Room stores only the random filename.
 Schema 3 exports descriptions and an `hadImage` flag, not image bytes. Imported
 image metadata is preserved, but no image file is fabricated.
 
+## 1.3–1.4 protection and organization
+
+- WorkManager was added because reliable weekly work cannot be implemented
+  safely with process-local scheduling.
+- `androidx.biometric` provides the supported `BiometricPrompt` and the
+  device-credential fallback. A custom biometric implementation would be
+  unsafe and brittle.
+- A note belongs to at most one folder. Folder deletion is transactional and
+  sets matching notes to `folderId = NULL`; it never deletes a note.
+- Note locking is an access-control gate, not encryption. The database and
+  backups can be inspected by someone with technical access to the device.
+- Locked notes are excluded from line search, normal export, and automatic
+  weekly backup. Explicit export inclusion shows a warning and uses the normal
+  readable archive.
+
 ## Arabic / العربية
 
 ### البحث

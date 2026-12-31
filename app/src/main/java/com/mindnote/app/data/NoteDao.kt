@@ -47,7 +47,7 @@ interface NoteDao {
     @Query(
         "SELECT DISTINCT notes.* FROM notes LEFT JOIN note_lines ON note_lines.noteId = notes.id " +
             "WHERE notes.title LIKE :pattern ESCAPE '\\' " +
-            "OR note_lines.text LIKE :pattern ESCAPE '\\' " +
+            "OR (notes.isLocked = 0 AND note_lines.text LIKE :pattern ESCAPE '\\') " +
             "ORDER BY notes.isPinned DESC, notes.updatedAt DESC"
     )
     fun observeMatching(pattern: String): Flow<List<Note>>
@@ -61,7 +61,7 @@ interface NoteDao {
     @Query(
         "SELECT note_lines.*, notes.title AS noteTitle FROM note_lines " +
             "INNER JOIN notes ON notes.id = note_lines.noteId " +
-            "WHERE note_lines.text LIKE :pattern ESCAPE '\\' " +
+            "WHERE notes.isLocked = 0 AND note_lines.text LIKE :pattern ESCAPE '\\' " +
             "ORDER BY note_lines.updatedAt DESC"
     )
     fun searchLines(pattern: String): Flow<List<LineSearchResult>>

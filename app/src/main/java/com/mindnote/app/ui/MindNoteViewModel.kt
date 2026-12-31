@@ -81,6 +81,8 @@ class MindNoteViewModel(
     private val _shareImagesWithLines =
         MutableStateFlow(app.preferences.shareImagesWithLines)
     val shareImagesWithLines = _shareImagesWithLines.asStateFlow()
+    private val _includeLockedExport = MutableStateFlow(false)
+    val includeLockedExport = _includeLockedExport.asStateFlow()
 
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
@@ -139,6 +141,20 @@ class MindNoteViewModel(
         viewModelScope.launch {
             repository.save(note.copy(isPinned = !note.isPinned))
         }
+    }
+
+    fun toggleLocked(note: Note) {
+        viewModelScope.launch {
+            repository.save(note.copy(isLocked = !note.isLocked))
+        }
+    }
+
+    fun setIncludeLockedExport(value: Boolean) {
+        _includeLockedExport.value = value
+    }
+
+    fun showLockUnavailable() {
+        _message.value = UiMessage.LOCK_UNAVAILABLE
     }
 
     fun saveFolder(folder: Folder) {
@@ -429,7 +445,9 @@ class MindNoteViewModel(
     fun exportNotes(context: Context, uri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val currentNotes = notes.value
+                val currentNotes = notes.value.filter {
+                    _includeLockedExport.value || !it.isLocked
+                }
                 val linesByNote = currentNotes.associate { note ->
                     note.id to repository.linesFor(note.id)
                 }
@@ -480,4 +498,5 @@ enum class UiMessage {
     EXPORTED,
     IMPORT_FAILED,
     EXPORT_FAILED
+    ,LOCK_UNAVAILABLE
 }

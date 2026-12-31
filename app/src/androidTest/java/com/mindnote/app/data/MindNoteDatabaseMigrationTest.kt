@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import java.time.ZoneId
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 
 @RunWith(AndroidJUnit4::class)
 class MindNoteDatabaseMigrationTest {
@@ -156,6 +157,30 @@ class MindNoteDatabaseMigrationTest {
             assertTrue(it.isNull(2))
             assertEquals(0, it.getInt(3))
         }
+    }
+
+    @Test
+    fun lockedLinesAreExcludedFromSearch() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            MindNoteDatabase::class.java
+        ).build()
+        val now = System.currentTimeMillis()
+        val dao = database.noteDao()
+        val openId = dao.insert(Note(title = "Open", createdAt = now, updatedAt = now))
+        val lockedId = dao.insert(
+            Note(title = "Locked", createdAt = now, updatedAt = now, isLocked = true)
+        )
+        dao.insertLine(
+            NoteLine(noteId = openId, position = 0, text = "secret token", createdAt = now, updatedAt = now)
+        )
+        dao.insertLine(
+            NoteLine(noteId = lockedId, position = 0, text = "secret token", createdAt = now, updatedAt = now)
+        )
+        val results = dao.searchLines("%secret token%").first()
+        assertEquals(1, results.size)
+        assertEquals(openId, results.single().line.noteId)
+        database.close()
     }
 
     companion object {
