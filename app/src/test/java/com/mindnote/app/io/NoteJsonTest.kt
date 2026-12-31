@@ -1,6 +1,7 @@
 package com.mindnote.app.io
 
 import com.mindnote.app.data.Note
+import com.mindnote.app.data.NoteLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,20 +14,25 @@ class NoteJsonTest {
         val note = Note(
             id = 42,
             title = "Meeting",
-            content = "Bring the final plan",
             createdAt = 10,
             updatedAt = 20,
             isScheduled = true,
             scheduledAt = 200
         )
 
-        val decoded = NoteJson.decode(NoteJson.encode(listOf(note)), now = 100).single()
+        val lines = listOf(
+            NoteLine(noteId = 42, position = 0, text = "Bring the final plan", createdAt = 10, updatedAt = 20)
+        )
+        val decoded = NoteJson.decode(
+            NoteJson.encode(listOf(note), mapOf(42L to lines)),
+            now = 100
+        ).single()
 
-        assertEquals(0, decoded.id)
-        assertEquals(note.title, decoded.title)
-        assertEquals(note.content, decoded.content)
-        assertTrue(decoded.isScheduled)
-        assertEquals(note.scheduledAt, decoded.scheduledAt)
+        assertEquals(0, decoded.note.id)
+        assertEquals(note.title, decoded.note.title)
+        assertEquals(lines.single().text, decoded.lines.single().text)
+        assertTrue(decoded.note.isScheduled)
+        assertEquals(note.scheduledAt, decoded.note.scheduledAt)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -77,7 +83,6 @@ class NoteJsonTest {
     fun `round trip preserves pinned state and zone`() {
         val note = Note(
             title = "Pinned",
-            content = "Zone",
             createdAt = 10,
             updatedAt = 20,
             isScheduled = true,
@@ -86,10 +91,18 @@ class NoteJsonTest {
             isPinned = true
         )
 
-        val decoded = NoteJson.decode(NoteJson.encode(listOf(note)), now = 100).single()
+        val decoded = NoteJson.decode(
+            NoteJson.encode(
+                listOf(note),
+                mapOf(note.id to listOf(
+                    NoteLine(noteId = note.id, position = 0, text = "Zone", createdAt = 10, updatedAt = 20)
+                ))
+            ),
+            now = 100
+        ).single()
 
-        assertTrue(decoded.isPinned)
-        assertEquals("Africa/Cairo", decoded.scheduledZoneId)
+        assertTrue(decoded.note.isPinned)
+        assertEquals("Africa/Cairo", decoded.note.scheduledZoneId)
     }
 
     @Test
@@ -99,9 +112,10 @@ class NoteJsonTest {
             now = 100
         ).single()
 
-        assertEquals("Old", decoded.title)
-        assertEquals("UTC", decoded.scheduledZoneId)
-        assertFalse(decoded.isPinned)
+        assertEquals("Old", decoded.note.title)
+        assertEquals("UTC", decoded.note.scheduledZoneId)
+        assertFalse(decoded.note.isPinned)
+        assertEquals("Import", decoded.lines.single().text)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -154,8 +168,8 @@ class NoteJsonTest {
             now = 100
         ).single()
 
-        assertFalse(decoded.isScheduled)
-        assertEquals(null, decoded.scheduledAt)
+        assertFalse(decoded.note.isScheduled)
+        assertEquals(null, decoded.note.scheduledAt)
     }
 
     @Test
@@ -165,7 +179,7 @@ class NoteJsonTest {
             now = 100
         ).single()
 
-        assertEquals(0, decoded.createdAt)
-        assertEquals(0, decoded.updatedAt)
+        assertEquals(0, decoded.note.createdAt)
+        assertEquals(0, decoded.note.updatedAt)
     }
 }

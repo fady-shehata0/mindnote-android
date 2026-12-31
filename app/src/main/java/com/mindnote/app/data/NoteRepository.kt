@@ -17,7 +17,32 @@ class NoteRepository(private val dao: NoteDao) {
         note.id
     }
 
-    suspend fun saveAll(notes: List<Note>): List<Long> = dao.insertAll(notes)
+    suspend fun save(note: Note, lines: List<String>, now: Long): Long =
+        if (note.id == 0L) {
+            dao.insertNoteWithLines(note, lines, now)
+        } else {
+            dao.update(note)
+            dao.replaceLines(note.id, lines, now)
+            note.id
+        }
+
+    suspend fun saveAll(notes: List<NoteImport>): List<Long> = dao.importNotes(notes)
+
+    fun observeLines(noteId: Long): Flow<List<NoteLine>> = dao.observeLines(noteId)
+
+    suspend fun linesFor(noteId: Long): List<NoteLine> = dao.linesFor(noteId)
+
+    suspend fun saveLine(line: NoteLine) = if (line.id == 0L) {
+        dao.insertLine(line)
+    } else {
+        dao.updateLine(line)
+        line.id
+    }
+
+    suspend fun deleteLine(line: NoteLine) = dao.deleteLine(line)
+
+    suspend fun reorderLines(noteId: Long, orderedIds: List<Long>) =
+        dao.reorderLines(noteId, orderedIds)
 
     suspend fun get(id: Long): Note? = dao.get(id)
 

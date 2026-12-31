@@ -4,10 +4,11 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.mindnote.app.data.Note
+import com.mindnote.app.data.NoteLine
 import java.io.File
 
 object ShareUtils {
-    fun shareNote(context: Context, note: Note) {
+    fun shareNote(context: Context, note: Note, lines: List<NoteLine>) {
         val directory = File(context.cacheDir, "shared").apply { mkdirs() }
         directory.listFiles().orEmpty()
             .asSequence()
@@ -18,7 +19,7 @@ object ShareUtils {
             .take(60)
             .ifBlank { "note" }
         val file = File(directory, "$safeName.mindnote")
-        file.writeText(NoteJson.encode(listOf(note)))
+        file.writeText(NoteJson.encode(listOf(note), mapOf(note.id to lines)))
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",

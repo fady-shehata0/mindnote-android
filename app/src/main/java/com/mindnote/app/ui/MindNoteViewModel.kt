@@ -8,9 +8,13 @@ import androidx.lifecycle.viewModelScope
 import com.mindnote.app.MindNoteApplication
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
+import com.mindnote.app.data.NoteImport
+import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.LegacyNoteText
 import com.mindnote.app.data.NoteRepository
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
+import com.mindnote.app.io.ShareUtils
 import com.mindnote.app.reminder.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,10 +57,10 @@ class MindNoteViewModel(
 
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
-    private val _preparedImport = MutableStateFlow<List<Note>?>(null)
-    val preparedImport: StateFlow<List<Note>?> = _preparedImport.asStateFlow()
+    private val _preparedImport = MutableStateFlow<List<NoteImport>?>(null)
+    val preparedImport: StateFlow<List<NoteImport>?> = _preparedImport.asStateFlow()
 
-    fun save(note: Note) {
+    fun save(note: Note, content: String) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val validScheduledAt = note.scheduledAt?.takeIf { note.isScheduled && it > now }
@@ -70,7 +74,11 @@ class MindNoteViewModel(
                     ?: ZoneId.systemDefault().id,
                 reminderDelivered = false
             )
-            val id = repository.save(saved)
+            val id = repository.save(
+                saved,
+                LegacyNoteText.toLines(content),
+                now
+            )
             val stored = saved.copy(id = id)
             ReminderScheduler.cancel(app, id)
             ReminderScheduler.schedule(app, stored)
@@ -123,7 +131,7 @@ class MindNoteViewModel(
         viewModelScope.launch {
             runCatching {
                 repository.saveAll(imported).forEachIndexed { index, id ->
-                    ReminderScheduler.schedule(app, imported[index].copy(id = id))
+                    ReminderScheduler.schedule(app, imported[index].note.copy(id = id))
                 }
             }.onSuccess {
                 _preparedImport.value = null
@@ -138,7 +146,7 @@ class MindNoteViewModel(
         _preparedImport.value = null
     }
 
-    private fun readImport(context: Context, uri: Uri): List<Note> {
+    private fun readImport(context: Context, uri: Uri): List<NoteImport> {
                 val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw IllegalArgumentException("Unreadable file")
                 descriptor.use {
@@ -163,7 +171,11 @@ class MindNoteViewModel(
     fun exportNotes(context: Context, uri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val json = NoteJson.encode(notes.value)
+                val currentNotes = notes.value
+                val linesByNote = currentNotes.associate { note ->
+                    note.id to repository.linesFor(note.id)
+                }
+                val json = NoteJson.encode(currentNotes, linesByNote)
                 context.contentResolver.openOutputStream(uri, "wt")?.use {
                     it.write(json.toByteArray(Charsets.UTF_8))
                 } ?: throw IllegalArgumentException("Unwritable file")
@@ -177,6 +189,14 @@ class MindNoteViewModel(
 
     fun clearMessage() {
         _message.value = null
+    }
+
+    suspend fun linesFor(noteId: Long): List<NoteLine> = repository.linesFor(noteId)
+
+    fun shareNote(context: Context, note: Note) {
+        viewModelScope.launch {
+            ShareUtils.shareNote(context, note, repository.linesFor(note.id))
+        }
     }
 
     companion object {

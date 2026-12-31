@@ -15,11 +15,24 @@ interface NoteDao {
     fun observeAll(): Flow<List<Note>>
 
     @Query(
-        "SELECT * FROM notes WHERE title LIKE :pattern ESCAPE '\\' " +
-            "OR content LIKE :pattern ESCAPE '\\' " +
-            "ORDER BY isPinned DESC, updatedAt DESC"
+        "SELECT DISTINCT notes.* FROM notes LEFT JOIN note_lines ON note_lines.noteId = notes.id " +
+            "WHERE notes.title LIKE :pattern ESCAPE '\\' " +
+            "OR note_lines.text LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY notes.isPinned DESC, notes.updatedAt DESC"
     )
     fun observeMatching(pattern: String): Flow<List<Note>>
+
+    @Query("SELECT * FROM note_lines WHERE noteId = :noteId ORDER BY position ASC")
+    fun observeLines(noteId: Long): Flow<List<NoteLine>>
+
+    @Query("SELECT * FROM note_lines WHERE noteId = :noteId ORDER BY position ASC")
+    suspend fun linesFor(noteId: Long): List<NoteLine>
+
+    @Query(
+        "SELECT * FROM note_lines WHERE text LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY updatedAt DESC"
+    )
+    fun searchLines(pattern: String): Flow<List<NoteLine>>
 
     @Query(
         "SELECT * FROM notes WHERE isScheduled = 1 AND reminderDelivered = 0 " +
@@ -36,6 +49,102 @@ interface NoteDao {
     @Transaction
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(notes: List<Note>): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLine(line: NoteLine): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLines(lines: List<NoteLine>): List<Long>
+
+    @Update
+    suspend fun updateLine(line: NoteLine)
+
+    @Delete
+    suspend fun deleteLine(line: NoteLine)
+
+    @Query("SELECT id FROM note_lines WHERE noteId = :noteId ORDER BY position ASC")
+    suspend fun lineIds(noteId: Long): List<Long>
+
+    @Query("DELETE FROM note_lines WHERE noteId = :noteId")
+    suspend fun deleteLines(noteId: Long)
+
+    @Query("UPDATE note_lines SET position = :position WHERE id = :lineId AND noteId = :noteId")
+    suspend fun updateLinePosition(noteId: Long, lineId: Long, position: Int)
+
+    @Transaction
+    suspend fun reorderLines(noteId: Long, orderedIds: List<Long>) {
+        require(orderedIds.toSet() == lineIds(noteId).toSet()) {
+            "Line order must contain every line exactly once"
+        }
+        orderedIds.forEachIndexed { index, lineId ->
+            updateLinePosition(noteId, lineId, -index - 1)
+        }
+        orderedIds.forEachIndexed { index, lineId ->
+            updateLinePosition(noteId, lineId, index)
+        }
+    }
+
+    @Transaction
+    suspend fun insertNoteWithLines(note: Note, texts: List<String>, now: Long): Long {
+        val noteId = insert(note)
+        insertLines(
+            texts.mapIndexed { position, text ->
+                NoteLine(
+                    noteId = noteId,
+                    position = position,
+                    text = text,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }.ifEmpty {
+                listOf(
+                    NoteLine(
+                        noteId = noteId,
+                        position = 0,
+                        text = "",
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+        )
+        return noteId
+    }
+
+    @Transaction
+    suspend fun replaceLines(noteId: Long, texts: List<String>, now: Long) {
+        deleteLines(noteId)
+        insertLines(
+            texts.ifEmpty { listOf("") }.mapIndexed { position, text ->
+                NoteLine(
+                    noteId = noteId,
+                    position = position,
+                    text = text,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+        )
+    }
+
+    @Transaction
+    suspend fun importNotes(notes: List<NoteImport>): List<Long> {
+        return notes.map { imported ->
+            val noteId = insert(imported.note)
+            insertLines(
+                imported.lines.ifEmpty {
+                    listOf(NoteLine(noteId = 0, position = 0, text = "", createdAt = 0, updatedAt = 0))
+                }.mapIndexed { position, line ->
+                    line.copy(
+                        id = 0,
+                        noteId = noteId,
+                        position = position
+                    )
+                }
+            )
+            noteId
+        }
+    }
 
     @Update
     suspend fun update(note: Note)

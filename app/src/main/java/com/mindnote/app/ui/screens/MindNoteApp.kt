@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -301,7 +302,7 @@ fun MindNoteApp(
                     editorNote = it
                     editorVisible = true
                 },
-                onShare = { ShareUtils.shareNote(context, it) },
+                onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -319,7 +320,7 @@ fun MindNoteApp(
                     editorNote = it
                     editorVisible = true
                 },
-                onShare = { ShareUtils.shareNote(context, it) },
+                onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -337,7 +338,7 @@ fun MindNoteApp(
                     editorNote = it
                     editorVisible = true
                 },
-                onShare = { ShareUtils.shareNote(context, it) },
+                onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -362,12 +363,13 @@ fun MindNoteApp(
         NoteEditorDialog(
             note = editorNote,
             defaultScheduled = destination == Destination.SCHEDULED,
+            loadContent = { noteId -> viewModel.linesFor(noteId).joinToString("\n") { it.text } },
             onDismiss = {
                 editorVisible = false
                 scope.launch { addNoteFocusRequester.requestFocus() }
             },
-            onSave = {
-                viewModel.save(it)
+            onSave = { note, content ->
+                viewModel.save(note, content)
                 editorVisible = false
                 scope.launch { addNoteFocusRequester.requestFocus() }
             }
@@ -384,7 +386,7 @@ fun MindNoteApp(
                 actionNote = null
             },
             onShare = {
-                ShareUtils.shareNote(context, note)
+                viewModel.shareNote(context, note)
                 actionNote = null
             },
             onDelete = {
@@ -746,16 +748,6 @@ private fun NoteCard(
                     )
                 }
             }
-            if (note.content.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    note.content,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             if (note.isScheduled && note.scheduledAt != null) {
                 Spacer(Modifier.height(10.dp))
                 AssistChip(
@@ -1089,13 +1081,20 @@ private fun NoteActionSheet(
 private fun NoteEditorDialog(
     note: Note?,
     defaultScheduled: Boolean,
+    loadContent: suspend (Long) -> String,
     onDismiss: () -> Unit,
-    onSave: (Note) -> Unit
+    onSave: (Note, String) -> Unit
 ) {
     val context = LocalContext.current
     val existing = note
     var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
-    var content by rememberSaveable { mutableStateOf(existing?.content.orEmpty()) }
+    var content by rememberSaveable { mutableStateOf("") }
+    val existingContent by produceState("", existing?.id) {
+        value = existing?.id?.let { loadContent(it) }.orEmpty()
+    }
+    LaunchedEffect(existingContent, existing?.id) {
+        content = existingContent
+    }
     var scheduled by rememberSaveable { mutableStateOf(existing?.isScheduled ?: defaultScheduled) }
     var scheduledAt by rememberSaveable {
         mutableLongStateOf(
@@ -1201,18 +1200,17 @@ private fun NoteEditorDialog(
                 } else {
                     val base = existing ?: Note(
                         title = "",
-                        content = "",
                         createdAt = 0,
                         updatedAt = 0
                     )
                     onSave(
                         base.copy(
                             title = title.trim(),
-                            content = content.trim(),
                             isScheduled = scheduled,
                             scheduledAt = if (scheduled) scheduledAt else null,
                             scheduledZoneId = scheduledZoneId
-                        )
+                        ),
+                        content
                     )
                 }
             }) { Text(stringResource(R.string.save)) }
