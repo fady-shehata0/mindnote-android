@@ -14,6 +14,7 @@ import com.mindnote.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -51,6 +52,22 @@ class ReminderReceiver : BroadcastReceiver() {
                     NotificationManagerCompat.from(context).notify(noteId.toInt(), notification)
                 }
                 app.repository.markReminderDelivered(noteId)
+                val next = RepeatRule.nextOccurrence(
+                    note.repeatRule,
+                    System.currentTimeMillis(),
+                    note.scheduledZoneId
+                )?.takeIf { next ->
+                    note.repeatUntil == null || next <= note.repeatUntil
+                }
+                if (next != null) {
+                    val repeated = note.copy(
+                        scheduledAt = next,
+                        reminderDelivered = false,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    app.repository.save(repeated)
+                    ReminderScheduler.schedule(context, repeated)
+                }
             } finally {
                 pendingResult.finish()
             }

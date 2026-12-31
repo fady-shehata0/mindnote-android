@@ -11,12 +11,17 @@ import com.mindnote.app.data.Note
 import com.mindnote.app.data.NoteImport
 import com.mindnote.app.data.NoteLine
 import com.mindnote.app.data.LineSearchResult
+import com.mindnote.app.data.Folder
 import com.mindnote.app.data.LegacyNoteText
 import com.mindnote.app.data.NoteRepository
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
 import com.mindnote.app.io.ShareUtils
 import com.mindnote.app.io.LineImageStore
+import com.mindnote.app.io.NotePackage
+import com.mindnote.app.io.PackageImport
+import com.mindnote.app.io.TextImport
+import com.mindnote.app.io.TextNoteParser
 import com.mindnote.app.reminder.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +47,11 @@ class MindNoteViewModel(
         SharingStarted.WhileSubscribed(5_000),
         emptyList()
     )
+    val folders = repository.folders.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList<Folder>()
+    )
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
     val searchResults: StateFlow<List<Note>> = searchQuery
@@ -66,11 +76,20 @@ class MindNoteViewModel(
 
     private val _languageMode = MutableStateFlow(app.preferences.languageMode)
     val languageMode: StateFlow<LanguageMode> = _languageMode.asStateFlow()
+    private val _showLineNumbers = MutableStateFlow(app.preferences.showLineNumbers)
+    val showLineNumbers = _showLineNumbers.asStateFlow()
+    private val _shareImagesWithLines =
+        MutableStateFlow(app.preferences.shareImagesWithLines)
+    val shareImagesWithLines = _shareImagesWithLines.asStateFlow()
+    private val _includeLockedExport = MutableStateFlow(false)
+    val includeLockedExport = _includeLockedExport.asStateFlow()
 
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
-    private val _preparedImport = MutableStateFlow<List<NoteImport>?>(null)
-    val preparedImport: StateFlow<List<NoteImport>?> = _preparedImport.asStateFlow()
+    private val _preparedImport = MutableStateFlow<PackageImport?>(null)
+    val preparedImport = _preparedImport.asStateFlow()
+    private val _preparedTextImport = MutableStateFlow<TextImport?>(null)
+    val preparedTextImport = _preparedTextImport.asStateFlow()
     private val _activeNoteId = MutableStateFlow<Long?>(null)
     val activeLines: StateFlow<List<NoteLine>> = _activeNoteId
         .flatMapLatest { noteId ->
@@ -124,6 +143,35 @@ class MindNoteViewModel(
         }
     }
 
+    fun toggleLocked(note: Note) {
+        viewModelScope.launch {
+            repository.save(note.copy(isLocked = !note.isLocked))
+        }
+    }
+
+    fun setIncludeLockedExport(value: Boolean) {
+        _includeLockedExport.value = value
+    }
+
+    fun showLockUnavailable() {
+        _message.value = UiMessage.LOCK_UNAVAILABLE
+    }
+
+    fun saveFolder(folder: Folder) {
+        viewModelScope.launch { repository.saveFolder(folder) }
+    }
+
+    fun deleteFolder(folder: Folder) {
+        viewModelScope.launch {
+            repository.deleteFolder(folder)
+            _message.value = UiMessage.DELETED
+        }
+    }
+
+    fun moveNoteToFolder(note: Note, folderId: Long?) {
+        viewModelScope.launch { repository.moveNoteToFolder(note, folderId) }
+    }
+
     fun setTheme(mode: ThemeMode) {
         app.preferences.themeMode = mode
         _themeMode.value = mode
@@ -136,6 +184,16 @@ class MindNoteViewModel(
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun setShowLineNumbers(value: Boolean) {
+        app.preferences.showLineNumbers = value
+        _showLineNumbers.value = value
+    }
+
+    fun setShareImagesWithLines(value: Boolean) {
+        app.preferences.shareImagesWithLines = value
+        _shareImagesWithLines.value = value
     }
 
     fun openNote(noteId: Long) {
@@ -208,7 +266,7 @@ class MindNoteViewModel(
     }
 
     fun shareLine(context: Context, line: NoteLine) =
-        ShareUtils.shareLine(context, line)
+        ShareUtils.shareLine(context, line, _shareImagesWithLines.value)
 
     fun attachImage(
         context: Context,
@@ -268,7 +326,13 @@ class MindNoteViewModel(
     suspend fun prepareImport(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val imported = readImport(context, uri)
-            _preparedImport.value = imported
+            if (imported is TextImport) {
+                _preparedTextImport.value = imported
+                _preparedImport.value = null
+            } else {
+                _preparedImport.value = imported as PackageImport
+                _preparedTextImport.value = null
+            }
             true
         }.getOrElse {
             _message.value = UiMessage.IMPORT_FAILED
@@ -278,9 +342,13 @@ class MindNoteViewModel(
     }
 
     fun importPreparedNotes() {
-        val imported = _preparedImport.value ?: return
+        val packageImport = _preparedImport.value ?: return
+        val imported = packageImport.notes
         viewModelScope.launch {
             runCatching {
+                packageImport.images.forEach { (name, bytes) ->
+                    LineImageStore.install(app, name, bytes)
+                }
                 repository.saveAll(imported).forEachIndexed { index, id ->
                     ReminderScheduler.schedule(app, imported[index].note.copy(id = id))
                 }
@@ -288,6 +356,7 @@ class MindNoteViewModel(
                 _preparedImport.value = null
                 _message.value = UiMessage.IMPORTED
             }.onFailure {
+                packageImport.images.keys.forEach { LineImageStore.delete(app, it) }
                 _message.value = UiMessage.IMPORT_FAILED
             }
         }
@@ -295,15 +364,16 @@ class MindNoteViewModel(
 
     fun clearPreparedImport() {
         _preparedImport.value = null
+        _preparedTextImport.value = null
     }
 
-    private fun readImport(context: Context, uri: Uri): List<NoteImport> {
+    private fun readImport(context: Context, uri: Uri): Any {
                 val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw IllegalArgumentException("Unreadable file")
                 descriptor.use {
-                    require(it.statSize in 1..NoteJson.MAX_IMPORT_BYTES) { "File is too large" }
+                    require(it.statSize in 1..NotePackage.MAX_ARCHIVE_BYTES) { "File is too large" }
                 }
-                val json = context.contentResolver.openInputStream(uri)?.use { stream ->
+                val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(8 * 1024)
                     var total = 0L
@@ -311,24 +381,86 @@ class MindNoteViewModel(
                         val read = stream.read(buffer)
                         if (read < 0) break
                         total += read
-                        require(total <= NoteJson.MAX_IMPORT_BYTES) { "File is too large" }
+                        require(total <= NotePackage.MAX_ARCHIVE_BYTES) { "File is too large" }
                         output.write(buffer, 0, read)
                     }
-                    output.toString(Charsets.UTF_8.name())
+                    output.toByteArray()
                 } ?: throw IllegalArgumentException("Unreadable file")
-                return NoteJson.decode(json, System.currentTimeMillis())
+                return try {
+                    NotePackage.read(bytes)
+                } catch (error: IllegalArgumentException) {
+                    val displayName = context.contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else "Imported text"
+                    } ?: "Imported text"
+                    TextImport(TextNoteParser.title(displayName), TextNoteParser.parse(displayName, bytes.toString(Charsets.UTF_8)))
+                } catch (error: Exception) {
+                    throw error
+                }
+    }
+
+    fun importPreparedText(split: Boolean, delimiter: String = "---") {
+        val text = _preparedTextImport.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val groups = if (split && text.lines.size > TextNoteParser.LONG_TEXT_LIMIT) {
+                    TextNoteParser.split(text.lines, delimiter)
+                } else {
+                    listOf(text.lines)
+                }
+                val now = System.currentTimeMillis()
+                val imports = groups.mapIndexed { index, lines ->
+                    NoteImport(
+                        Note(
+                            title = if (index == 0) text.title else "${text.title} (${index + 1})",
+                            createdAt = now,
+                            updatedAt = now
+                        ),
+                        lines.mapIndexed { position, value ->
+                            NoteLine(
+                                noteId = 0,
+                                position = position,
+                                text = value,
+                                createdAt = now,
+                                updatedAt = now
+                            )
+                        }
+                    )
+                }
+                repository.saveAll(imports)
+            }.onSuccess {
+                _preparedTextImport.value = null
+                _message.value = UiMessage.IMPORTED
+            }.onFailure {
+                _message.value = UiMessage.IMPORT_FAILED
+            }
+        }
     }
 
     fun exportNotes(context: Context, uri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val currentNotes = notes.value
+                val currentNotes = notes.value.filter {
+                    _includeLockedExport.value || !it.isLocked
+                }
                 val linesByNote = currentNotes.associate { note ->
                     note.id to repository.linesFor(note.id)
                 }
-                val json = NoteJson.encode(currentNotes, linesByNote)
+                val images = currentNotes.asSequence()
+                    .flatMap { linesByNote[it.id].orEmpty().asSequence() }
+                    .mapNotNull { line ->
+                        line.imageFile?.takeIf { LineImageStore.file(app, it).isFile }?.let {
+                            it to LineImageStore.file(app, it).readBytes()
+                        }
+                    }
+                    .toMap()
                 context.contentResolver.openOutputStream(uri, "wt")?.use {
-                    it.write(json.toByteArray(Charsets.UTF_8))
+                    NotePackage.write(it, currentNotes, linesByNote, images)
                 } ?: throw IllegalArgumentException("Unwritable file")
             }.onSuccess {
                 _message.value = UiMessage.EXPORTED
@@ -366,4 +498,5 @@ enum class UiMessage {
     EXPORTED,
     IMPORT_FAILED,
     EXPORT_FAILED
+    ,LOCK_UNAVAILABLE
 }

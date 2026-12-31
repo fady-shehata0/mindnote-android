@@ -5,12 +5,14 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.ZoneId
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 
 @RunWith(AndroidJUnit4::class)
 class MindNoteDatabaseMigrationTest {
@@ -130,6 +132,54 @@ class MindNoteDatabaseMigrationTest {
         val lines = dao.linesFor(noteId)
         assertEquals(listOf("C", "A", "B"), lines.map(NoteLine::text))
         assertEquals(listOf(0, 1, 2), lines.map(NoteLine::position))
+        database.close()
+    }
+
+    @Test
+    fun migrationFourToFiveAddsFoldersRepeatAndLockWithoutLosingNotes() {
+        helper.createDatabase("migration-4-5.db", 4).apply {
+            execSQL(
+                "INSERT INTO notes (id,title,createdAt,updatedAt,isScheduled,reminderDelivered,isPinned,scheduledZoneId) " +
+                    "VALUES (11,'Preserve',10,20,0,0,0,'UTC')"
+            )
+            close()
+        }
+        val database = helper.runMigrationsAndValidate(
+            "migration-4-5.db",
+            5,
+            true,
+            MindNoteDatabase.MIGRATION_4_5
+        )
+        database.query("SELECT title,repeatRule,folderId,isLocked FROM notes WHERE id=11").use {
+            it.moveToFirst()
+            assertEquals("Preserve", it.getString(0))
+            assertTrue(it.isNull(1))
+            assertTrue(it.isNull(2))
+            assertEquals(0, it.getInt(3))
+        }
+    }
+
+    @Test
+    fun lockedLinesAreExcludedFromSearch() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            MindNoteDatabase::class.java
+        ).build()
+        val now = System.currentTimeMillis()
+        val dao = database.noteDao()
+        val openId = dao.insert(Note(title = "Open", createdAt = now, updatedAt = now))
+        val lockedId = dao.insert(
+            Note(title = "Locked", createdAt = now, updatedAt = now, isLocked = true)
+        )
+        dao.insertLine(
+            NoteLine(noteId = openId, position = 0, text = "secret token", createdAt = now, updatedAt = now)
+        )
+        dao.insertLine(
+            NoteLine(noteId = lockedId, position = 0, text = "secret token", createdAt = now, updatedAt = now)
+        )
+        val results = dao.searchLines("%secret token%").first()
+        assertEquals(1, results.size)
+        assertEquals(openId, results.single().line.noteId)
         database.close()
     }
 

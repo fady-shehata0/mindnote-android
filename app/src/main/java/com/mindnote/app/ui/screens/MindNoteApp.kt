@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
@@ -126,6 +127,7 @@ import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
 import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.Folder
 import com.mindnote.app.data.LineSearchResult
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
@@ -140,11 +142,14 @@ import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.mindnote.app.io.LineImageStore
+import com.mindnote.app.io.TextNoteParser
+import com.mindnote.app.reminder.RepeatRule
 
 private enum class Destination {
     HOME,
     GENERAL,
     SCHEDULED,
+    FOLDERS,
     SETTINGS
 }
 
@@ -169,10 +174,16 @@ fun MindNoteApp(
     pendingImageLineId: Long?,
     onConsumeImage: () -> Unit,
     onPickImage: (Long) -> Unit,
+    onChooseBackupFolder: () -> Unit,
+    backupFolderUri: String?,
+    lastBackupTime: Long,
+    lastBackupResult: String,
+    onAuthenticate: (Note, () -> Unit) -> Unit,
     permissionRevision: Int
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val lineSearchResults by viewModel.lineSearchResults.collectAsStateWithLifecycle()
@@ -180,7 +191,11 @@ fun MindNoteApp(
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
+    val preparedTextImport by viewModel.preparedTextImport.collectAsStateWithLifecycle()
     val activeLines by viewModel.activeLines.collectAsStateWithLifecycle()
+    val showLineNumbers by viewModel.showLineNumbers.collectAsStateWithLifecycle()
+    val shareImagesWithLines by viewModel.shareImagesWithLines.collectAsStateWithLifecycle()
+    val includeLockedExport by viewModel.includeLockedExport.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -197,6 +212,11 @@ fun MindNoteApp(
     var lineEditor by remember { mutableStateOf<NoteLine?>(null) }
     var addLineVisible by remember { mutableStateOf(false) }
     var selectedLineIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var folderEditor by remember { mutableStateOf<Folder?>(null) }
+    var createFolderVisible by remember { mutableStateOf(false) }
+    var currentFolder by remember { mutableStateOf<Folder?>(null) }
+    var folderToDelete by remember { mutableStateOf<Folder?>(null) }
+    var moveNoteCandidate by remember { mutableStateOf<Note?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addNoteFocusRequester = remember { FocusRequester() }
@@ -215,9 +235,11 @@ fun MindNoteApp(
     LaunchedEffect(requestedNoteId, notes) {
         if (requestedNoteId != null) {
             notes.firstOrNull { it.id == requestedNoteId }?.let {
-                editorNote = it
-                editorVisible = true
-                onConsumeRequestedNote()
+                onAuthenticate(it) {
+                    openedNote = it
+                    viewModel.openNote(it.id)
+                    onConsumeRequestedNote()
+                }
             }
 
         }
@@ -239,6 +261,7 @@ fun MindNoteApp(
             UiMessage.EXPORTED -> stringResource(R.string.message_exported)
             UiMessage.IMPORT_FAILED -> stringResource(R.string.message_import_failed)
             UiMessage.EXPORT_FAILED -> stringResource(R.string.message_export_failed)
+            UiMessage.LOCK_UNAVAILABLE -> stringResource(R.string.lock_unavailable)
         }
     }
     LaunchedEffect(message, localizedMessage) {
@@ -354,6 +377,8 @@ fun MindNoteApp(
                     onClick = {
                         if (openedNote != null) {
                             addLineVisible = true
+                        } else if (destination == Destination.FOLDERS) {
+                            createFolderVisible = true
                         } else {
                             editorNote = null
                             editorVisible = true
@@ -384,6 +409,7 @@ fun MindNoteApp(
             NoteLinesScreen(
                 note = openedNote!!,
                 lines = activeLines,
+                showLineNumbers = showLineNumbers,
                 selectedIds = selectedLineIds,
                 onOpen = { selectedLineId = it.id },
                 onEdit = { lineEditor = it },
@@ -412,20 +438,21 @@ fun MindNoteApp(
         } else when (destination) {
             Destination.HOME -> HomeScreen(
                 notes = notes,
+                folders = folders,
                 displayedNotes = searchResults,
                 lineSearchResults = lineSearchResults,
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
-                onOpen = {
-                    openedNote = it
-                    viewModel.openNote(it.id)
-                },
+                onOpen = { note -> onAuthenticate(note) {
+                    openedNote = note
+                    viewModel.openNote(note.id)
+                } },
                 onLongPress = { actionNote = it },
-                onEdit = {
-                    editorNote = it
+                onEdit = { note -> onAuthenticate(note) {
+                    editorNote = note
                     editorVisible = true
-                },
-                onShare = { viewModel.shareNote(context, it) },
+                } },
+                onShare = { note -> onAuthenticate(note) { viewModel.shareNote(context, note) } },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 onOpenLineResult = { result ->
@@ -438,19 +465,23 @@ fun MindNoteApp(
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
-                notes = searchResults.filterNot { it.isScheduled },
+                notes = searchResults
+                    .filterNot { it.isScheduled }
+                    .filter { currentFolder == null || it.folderId == currentFolder?.id },
+                currentFolderName = currentFolder?.name,
+                onClearFolder = { currentFolder = null },
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
-                onOpen = {
-                    openedNote = it
-                    viewModel.openNote(it.id)
-                },
+                onOpen = { note -> onAuthenticate(note) {
+                    openedNote = note
+                    viewModel.openNote(note.id)
+                } },
                 onLongPress = { actionNote = it },
-                onEdit = {
-                    editorNote = it
+                onEdit = { note -> onAuthenticate(note) {
+                    editorNote = note
                     editorVisible = true
-                },
-                onShare = { viewModel.shareNote(context, it) },
+                } },
+                onShare = { note -> onAuthenticate(note) { viewModel.shareNote(context, note) } },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
@@ -459,18 +490,31 @@ fun MindNoteApp(
                 notes = searchResults.filter { it.isScheduled }.sortedBy { it.scheduledAt },
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
-                onOpen = {
-                    openedNote = it
-                    viewModel.openNote(it.id)
-                },
+                onOpen = { note -> onAuthenticate(note) {
+                    openedNote = note
+                    viewModel.openNote(note.id)
+                } },
                 onLongPress = { actionNote = it },
-                onEdit = {
-                    editorNote = it
+                onEdit = { note -> onAuthenticate(note) {
+                    editorNote = note
                     editorVisible = true
-                },
-                onShare = { viewModel.shareNote(context, it) },
+                } },
+                onShare = { note -> onAuthenticate(note) { viewModel.shareNote(context, note) } },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
+                modifier = Modifier.padding(innerPadding)
+            )
+            Destination.FOLDERS -> FoldersScreen(
+                folders = folders,
+                notes = notes,
+                onCreate = { createFolderVisible = true },
+                onRename = { folderEditor = it },
+                onDelete = { folderToDelete = it },
+                onOpenFolder = { folder ->
+                    currentFolder = folder
+                    destination = Destination.GENERAL
+                    viewModel.setSearchQuery("")
+                },
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.SETTINGS -> SettingsScreen(
@@ -483,8 +527,51 @@ fun MindNoteApp(
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
                 onOpenBatterySettings = onOpenBatterySettings,
+                onChooseBackupFolder = onChooseBackupFolder,
+                backupFolderUri = backupFolderUri,
+                lastBackupTime = lastBackupTime,
+                lastBackupResult = lastBackupResult,
                 permissionRevision = permissionRevision,
+                showLineNumbers = showLineNumbers,
+                shareImagesWithLines = shareImagesWithLines,
+                onShowLineNumbers = viewModel::setShowLineNumbers,
+                onShareImagesWithLines = viewModel::setShareImagesWithLines,
                 modifier = Modifier.padding(innerPadding)
+            )
+        }
+
+        if (createFolderVisible || folderEditor != null) {
+            FolderEditorDialog(
+                folder = folderEditor,
+                nextPosition = folders.size,
+                onDismiss = {
+                    createFolderVisible = false
+                    folderEditor = null
+                },
+                onSave = { folder ->
+                    viewModel.saveFolder(folder)
+                    createFolderVisible = false
+                    folderEditor = null
+                }
+            )
+        }
+
+        folderToDelete?.let { folder ->
+            AlertDialog(
+                onDismissRequest = { folderToDelete = null },
+                title = { Text(stringResource(R.string.delete_folder)) },
+                text = { Text(stringResource(R.string.delete_folder_warning, folder.name)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.deleteFolder(folder)
+                        folderToDelete = null
+                    }) { Text(stringResource(R.string.delete)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { folderToDelete = null }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
             )
         }
     }
@@ -584,12 +671,14 @@ fun MindNoteApp(
             note = note,
             onDismiss = { actionNote = null },
             onEdit = {
-                editorNote = note
-                editorVisible = true
+                onAuthenticate(note) {
+                    editorNote = note
+                    editorVisible = true
+                }
                 actionNote = null
             },
             onShare = {
-                viewModel.shareNote(context, note)
+                onAuthenticate(note) { viewModel.shareNote(context, note) }
                 actionNote = null
             },
             onDelete = {
@@ -599,7 +688,29 @@ fun MindNoteApp(
             onTogglePin = {
                 viewModel.togglePinned(note)
                 actionNote = null
+            },
+            onMove = {
+                moveNoteCandidate = note
+                actionNote = null
+            },
+            onToggleLock = {
+                onAuthenticate(note.copy(isLocked = true)) {
+                    viewModel.toggleLocked(note)
+                }
+                actionNote = null
             }
+        )
+    }
+
+    moveNoteCandidate?.let { note ->
+        FolderSelectionDialog(
+            folders = folders,
+            selectedFolderId = note.folderId,
+            onSelect = { folderId ->
+                viewModel.moveNoteToFolder(note, folderId)
+                moveNoteCandidate = null
+            },
+            onDismiss = { moveNoteCandidate = null }
         )
     }
 
@@ -641,8 +752,8 @@ fun MindNoteApp(
                 Text(
                     pluralStringResource(
                         R.plurals.confirm_import_count,
-                        preparedImport.orEmpty().size,
-                        preparedImport.orEmpty().size
+                        preparedImport?.notes.orEmpty().size,
+                        preparedImport?.notes.orEmpty().size
                     )
                 )
             },
@@ -661,13 +772,33 @@ fun MindNoteApp(
                 }
 
                 if (exportWarningOpen) {
+                    var includeLocked by rememberSaveable { mutableStateOf(includeLockedExport) }
                     AlertDialog(
                         onDismissRequest = { exportWarningOpen = false },
                         title = { Text(stringResource(R.string.export_images_notice_title)) },
-                        text = { Text(stringResource(R.string.export_images_notice)) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(stringResource(R.string.export_images_notice))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(
+                                        checked = includeLocked,
+                                        onCheckedChange = { includeLocked = it }
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.include_locked_export))
+                                }
+                                if (includeLocked) {
+                                    Text(
+                                        stringResource(R.string.include_locked_warning),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        },
                         confirmButton = {
                             TextButton(onClick = {
                                 exportWarningOpen = false
+                                viewModel.setIncludeLockedExport(includeLocked)
                                 onExport()
                             }) { Text(stringResource(R.string.export_notes)) }
                         },
@@ -675,6 +806,26 @@ fun MindNoteApp(
                             TextButton(onClick = { exportWarningOpen = false }) {
                                 Text(stringResource(R.string.cancel))
                             }
+                        }
+                    )
+                }
+
+                if (pendingImportUri != null && preparedTextImport != null) {
+                    val textImport = preparedTextImport!!
+                    TextImportDialog(
+                        title = textImport.title,
+                        lineCount = textImport.lines.size,
+                        onDismiss = {
+                            viewModel.clearPreparedImport()
+                            onConsumeImport()
+                        },
+                        onSingle = {
+                            viewModel.importPreparedText(split = false)
+                            onConsumeImport()
+                        },
+                        onSplit = { delimiter ->
+                            viewModel.importPreparedText(split = true, delimiter = delimiter)
+                            onConsumeImport()
                         }
                     )
                 }
@@ -794,12 +945,14 @@ private fun destinationOptions() = listOf(
     DestinationOption(Destination.HOME, R.string.home, Icons.Default.Home),
     DestinationOption(Destination.GENERAL, R.string.general_notes, Icons.AutoMirrored.Filled.Note),
     DestinationOption(Destination.SCHEDULED, R.string.scheduled_notes, Icons.Default.Schedule),
+    DestinationOption(Destination.FOLDERS, R.string.folders, Icons.Default.Folder),
     DestinationOption(Destination.SETTINGS, R.string.settings, Icons.Default.Settings)
 )
 
 @Composable
 private fun HomeScreen(
     notes: List<Note>,
+    folders: List<Folder>,
     displayedNotes: List<Note>,
     lineSearchResults: List<LineSearchResult>,
     searchQuery: String,
@@ -834,7 +987,13 @@ private fun HomeScreen(
             } else {
                 item { SectionTitle(stringResource(R.string.search_line_results)) }
                 items(lineSearchResults, key = { it.line.id }) { result ->
-                    SearchLineCard(result, onOpenLineResult)
+                    SearchLineCard(
+                        result = result,
+                        folderName = notes.firstOrNull { it.id == result.line.noteId }
+                            ?.folderId
+                            ?.let { folderId -> folders.firstOrNull { it.id == folderId }?.name },
+                        onOpen = onOpenLineResult
+                    )
                 }
             }
         } else {
@@ -913,6 +1072,8 @@ private fun NotesScreen(
     onShare: (Note) -> Unit,
     onDelete: (Note) -> Unit,
     onTogglePin: (Note) -> Unit,
+    currentFolderName: String? = null,
+    onClearFolder: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (notes.isEmpty()) {
@@ -921,6 +1082,13 @@ private fun NotesScreen(
                 query = searchQuery,
                 onQueryChange = onSearchQueryChange
             )
+            if (currentFolderName != null) {
+                AssistChip(
+                    onClick = onClearFolder,
+                    label = { Text(stringResource(R.string.folder_filter, currentFolderName)) },
+                    leadingIcon = { Icon(Icons.Default.Close, contentDescription = null) }
+                )
+            }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
                     stringResource(
@@ -966,6 +1134,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun SearchLineCard(
     result: LineSearchResult,
+    folderName: String?,
     onOpen: (LineSearchResult) -> Unit
 ) {
     Card(
@@ -982,6 +1151,13 @@ private fun SearchLineCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
+            folderName?.let {
+                Text(
+                    stringResource(R.string.folder_name_value, it),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Text(
                 result.line.text.ifBlank { stringResource(R.string.empty_line) },
                 maxLines = 3,
@@ -996,9 +1172,139 @@ private fun SearchLineCard(
 }
 
 @Composable
+private fun FoldersScreen(
+    folders: List<Folder>,
+    notes: List<Note>,
+    onCreate: () -> Unit,
+    onRename: (Folder) -> Unit,
+    onDelete: (Folder) -> Unit,
+    onOpenFolder: (Folder) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                stringResource(R.string.folders),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        items(folders, key = Folder::id) { folder ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = { onOpenFolder(folder) },
+                        onLongClick = { onRename(folder) }
+                    )
+            ) {
+                ListItem(
+                    headlineContent = { Text(folder.name) },
+                    supportingContent = {
+                        Text(
+                            pluralStringResource(
+                                R.plurals.notes_count,
+                                notes.count { it.folderId == folder.id },
+                                notes.count { it.folderId == folder.id }
+                            )
+                        )
+                    },
+                    leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
+                    trailingContent = {
+                        Row {
+                            IconButton(onClick = { onRename(folder) }) {
+                                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.rename_folder))
+                            }
+                            IconButton(onClick = { onDelete(folder) }) {
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_folder))
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        item {
+            SettingsAction(Icons.Default.Add, stringResource(R.string.create_folder), onCreate)
+        }
+    }
+}
+
+@Composable
+private fun FolderEditorDialog(
+    folder: Folder?,
+    nextPosition: Int,
+    onDismiss: () -> Unit,
+    onSave: (Folder) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf(folder?.name.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (folder == null) R.string.create_folder else R.string.rename_folder)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(80) },
+                label = { Text(stringResource(R.string.folder_name)) }
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        folder?.copy(name = name.trim()) ?: Folder(
+                            name = name.trim(),
+                            position = nextPosition,
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                },
+                enabled = name.isNotBlank()
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun FolderSelectionDialog(
+    folders: List<Folder>,
+    selectedFolderId: Long?,
+    onSelect: (Long?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.move_to_folder)) },
+        text = {
+            Column {
+                ChoiceRow(stringResource(R.string.no_folder), selectedFolderId == null) {
+                    onSelect(null)
+                }
+                folders.forEach { folder ->
+                    ChoiceRow(folder.name, selectedFolderId == folder.id) {
+                        onSelect(folder.id)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
 private fun NoteLinesScreen(
     note: Note,
     lines: List<NoteLine>,
+    showLineNumbers: Boolean,
     selectedIds: Set<Long>,
     onOpen: (NoteLine) -> Unit,
     onEdit: (NoteLine) -> Unit,
@@ -1026,6 +1332,7 @@ private fun NoteLinesScreen(
         items(lines, key = NoteLine::id) { line ->
             NoteLineCard(
                 line = line,
+                showLineNumbers = showLineNumbers,
                 total = lines.size,
                 selected = line.id in selectedIds,
                 onOpen = onOpen,
@@ -1046,6 +1353,7 @@ private fun NoteLinesScreen(
 @Composable
 private fun NoteLineCard(
     line: NoteLine,
+    showLineNumbers: Boolean,
     total: Int,
     selected: Boolean,
     onOpen: (NoteLine) -> Unit,
@@ -1064,20 +1372,6 @@ private fun NoteLineCard(
     val share = stringResource(R.string.share_line)
     val image = stringResource(R.string.add_change_image)
     val select = stringResource(R.string.select_line)
-    val plainDescription = stringResource(
-        R.string.line_accessibility_plain,
-        line.position + 1,
-        total,
-        line.text.ifBlank { stringResource(R.string.empty_line) }
-    )
-    val description = stringResource(
-        R.string.line_accessibility,
-        line.position + 1,
-        total,
-        line.text.ifBlank { stringResource(R.string.empty_line) },
-        line.imageDescription?.takeIf(String::isNotBlank)
-            ?: stringResource(R.string.image_without_description)
-    )
     val selectedState = stringResource(
         if (selected) R.string.line_selected else R.string.line_not_selected
     )
@@ -1089,7 +1383,6 @@ private fun NoteLineCard(
                 onLongClick = { onToggleSelected(line) }
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = if (line.imageFile != null) description else plainDescription
                 stateDescription = selectedState
                 customActions = listOf(
                     CustomAccessibilityAction(edit) { onEdit(line); true },
@@ -1108,11 +1401,20 @@ private fun NoteLineCard(
                 line.text.ifBlank { stringResource(R.string.empty_line) },
                 style = MaterialTheme.typography.bodyLarge
             )
-            Text(
-                stringResource(R.string.line_position, line.position + 1, total),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (showLineNumbers) {
+                Text(
+                    stringResource(R.string.line_position, line.position + 1, total),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (line.imageFile != null) {
+                Text(
+                    line.imageDescription?.takeIf(String::isNotBlank)
+                        ?: stringResource(R.string.image_without_description),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
     }
 }
@@ -1216,6 +1518,14 @@ private fun NoteCard(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                if (note.isLocked) {
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.locked_note),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             if (note.isScheduled && note.scheduledAt != null) {
                 Spacer(Modifier.height(10.dp))
@@ -1282,7 +1592,15 @@ private fun SettingsScreen(
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onChooseBackupFolder: () -> Unit,
+    backupFolderUri: String?,
+    lastBackupTime: Long,
+    lastBackupResult: String,
     permissionRevision: Int,
+    showLineNumbers: Boolean,
+    shareImagesWithLines: Boolean,
+    onShowLineNumbers: (Boolean) -> Unit,
+    onShareImagesWithLines: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1336,9 +1654,53 @@ private fun SettingsScreen(
                 onClick = { onLanguageSelected(LanguageMode.ARABIC) }
             )
         }
+        SettingsGroup(stringResource(R.string.reading_and_sharing)) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.show_line_numbers)) },
+                trailingContent = {
+                    Switch(
+                        checked = showLineNumbers,
+                        onCheckedChange = onShowLineNumbers
+                    )
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.share_line_images)) },
+                supportingContent = {
+                    Text(stringResource(R.string.share_line_images_help))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = shareImagesWithLines,
+                        onCheckedChange = onShareImagesWithLines
+                    )
+                }
+            )
+        }
         SettingsGroup(stringResource(R.string.backup_and_restore)) {
             SettingsAction(Icons.Default.Upload, stringResource(R.string.import_notes), onImport)
             SettingsAction(Icons.Default.Download, stringResource(R.string.export_notes), onExport)
+            SettingsAction(
+                Icons.Default.Settings,
+                stringResource(R.string.choose_backup_folder),
+                onChooseBackupFolder
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.last_backup)) },
+                supportingContent = {
+                    Text(
+                        if (lastBackupTime > 0) {
+                            formatDateTime(context, lastBackupTime)
+                        } else stringResource(R.string.no_backup_yet)
+                    )
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.backup_status)) },
+                supportingContent = { Text(lastBackupResult.ifBlank {
+                    stringResource(R.string.waiting_for_backup)
+                }) }
+            )
         }
         SettingsGroup(stringResource(R.string.reminders_channel)) {
             ListItem(
@@ -1414,6 +1776,12 @@ private fun SettingsScreen(
                 stringResource(R.string.privacy_description),
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                stringResource(R.string.lock_is_not_encryption),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -1495,7 +1863,9 @@ private fun NoteActionSheet(
     onEdit: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
-    onTogglePin: () -> Unit
+    onTogglePin: () -> Unit,
+    onMove: () -> Unit,
+    onToggleLock: () -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
     ModalBottomSheet(
@@ -1527,6 +1897,18 @@ private fun NoteActionSheet(
                 )
             },
             leadingContent = { Icon(Icons.Default.PushPin, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onMove, onLongClick = null),
+            headlineContent = { Text(stringResource(R.string.move_to_folder)) },
+            leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onToggleLock, onLongClick = null),
+            headlineContent = {
+                Text(stringResource(if (note.isLocked) R.string.unlock_setting else R.string.lock_note))
+            },
+            leadingContent = { Icon(Icons.Default.Settings, contentDescription = null) }
         )
         ListItem(
             modifier = Modifier.combinedClickable(onClick = onDelete, onLongClick = null),
@@ -1605,6 +1987,7 @@ private fun ImageDescriptionDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+
         },
         confirmButton = {
             Button(
@@ -1616,6 +1999,51 @@ private fun ImageDescriptionDialog(
             Row {
                 TextButton(onClick = { onSave("") }) {
                     Text(stringResource(R.string.without_description))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun TextImportDialog(
+    title: String,
+    lineCount: Int,
+    onDismiss: () -> Unit,
+    onSingle: () -> Unit,
+    onSplit: (String) -> Unit
+) {
+    var delimiter by rememberSaveable { mutableStateOf("---") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.import_text_large)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.import_text_count, title, lineCount))
+                if (lineCount > TextNoteParser.LONG_TEXT_LIMIT) {
+                    OutlinedTextField(
+                        value = delimiter,
+                        onValueChange = { delimiter = it },
+                        label = { Text(stringResource(R.string.split_delimiter)) },
+                        singleLine = true
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSingle) {
+                Text(stringResource(R.string.one_long_note))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (lineCount > TextNoteParser.LONG_TEXT_LIMIT) {
+                    TextButton(onClick = { onSplit(delimiter) }) {
+                        Text(stringResource(R.string.split_notes))
+                    }
                 }
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.cancel))
@@ -1730,6 +2158,7 @@ private fun NoteEditorDialog(
     var datePickerOpen by remember { mutableStateOf(false) }
     var timePickerOpen by remember { mutableStateOf(false) }
     var errorRes by remember { mutableStateOf<Int?>(null) }
+    var repeatRule by rememberSaveable { mutableStateOf(existing?.repeatRule) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1784,6 +2213,22 @@ private fun NoteEditorDialog(
                     )
                 }
                 if (scheduled) {
+                    OutlinedButton(onClick = {
+                        repeatRule = when (repeatRule) {
+                            null -> "DAILY"
+                            "DAILY" -> "WEEKLY:${java.time.DayOfWeek.from(java.time.Instant.ofEpochMilli(scheduledAt).atZone(ZoneId.systemDefault())).value}"
+                            else -> null
+                        }
+                    }) {
+                        Text(
+                            if (repeatRule == null) stringResource(R.string.add_repeat)
+                            else RepeatRule.description(repeatRule).ifBlank {
+                                stringResource(R.string.cancel_repeat)
+                            }
+                        )
+                    }
+                }
+                if (scheduled) {
                     OutlinedButton(
                         onClick = { datePickerOpen = true },
                         modifier = Modifier
@@ -1831,7 +2276,8 @@ private fun NoteEditorDialog(
                             title = title.trim(),
                             isScheduled = scheduled,
                             scheduledAt = if (scheduled) scheduledAt else null,
-                            scheduledZoneId = scheduledZoneId
+                            scheduledZoneId = scheduledZoneId,
+                            repeatRule = repeatRule?.takeIf { scheduled }
                         ),
                         content
                     )

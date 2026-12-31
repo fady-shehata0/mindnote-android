@@ -14,10 +14,40 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
     fun observeAll(): Flow<List<Note>>
 
+    @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
+    suspend fun all(): List<Note>
+
+    @Query("SELECT * FROM folders ORDER BY position ASC")
+    fun observeFolders(): Flow<List<Folder>>
+
+    @Insert
+    suspend fun insertFolder(folder: Folder): Long
+
+    @Update
+    suspend fun updateFolder(folder: Folder)
+
+    @Query("UPDATE notes SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolderFromNotes(folderId: Long)
+
+    @Delete
+    suspend fun deleteFolder(folder: Folder)
+
+    @Transaction
+    suspend fun safelyDeleteFolder(folder: Folder) {
+        clearFolderFromNotes(folder.id)
+        deleteFolder(folder)
+    }
+
+    @Query("UPDATE notes SET folderId = :folderId WHERE id = :noteId")
+    suspend fun moveNoteToFolder(noteId: Long, folderId: Long?)
+
+    @Query("SELECT * FROM notes WHERE folderId = :folderId ORDER BY isPinned DESC, updatedAt DESC")
+    fun observeFolderNotes(folderId: Long): Flow<List<Note>>
+
     @Query(
         "SELECT DISTINCT notes.* FROM notes LEFT JOIN note_lines ON note_lines.noteId = notes.id " +
             "WHERE notes.title LIKE :pattern ESCAPE '\\' " +
-            "OR note_lines.text LIKE :pattern ESCAPE '\\' " +
+            "OR (notes.isLocked = 0 AND note_lines.text LIKE :pattern ESCAPE '\\') " +
             "ORDER BY notes.isPinned DESC, notes.updatedAt DESC"
     )
     fun observeMatching(pattern: String): Flow<List<Note>>
@@ -31,7 +61,7 @@ interface NoteDao {
     @Query(
         "SELECT note_lines.*, notes.title AS noteTitle FROM note_lines " +
             "INNER JOIN notes ON notes.id = note_lines.noteId " +
-            "WHERE note_lines.text LIKE :pattern ESCAPE '\\' " +
+            "WHERE notes.isLocked = 0 AND note_lines.text LIKE :pattern ESCAPE '\\' " +
             "ORDER BY note_lines.updatedAt DESC"
     )
     fun searchLines(pattern: String): Flow<List<LineSearchResult>>

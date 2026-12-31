@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.time.ZoneId
 
-@Database(entities = [Note::class, NoteLine::class], version = 4, exportSchema = true)
+@Database(entities = [Note::class, NoteLine::class, Folder::class], version = 5, exportSchema = true)
 abstract class MindNoteDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
 
@@ -22,7 +22,7 @@ abstract class MindNoteDatabase : RoomDatabase() {
                 MindNoteDatabase::class.java,
                 "mindnote.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { instance = it }
         }
@@ -32,6 +32,57 @@ abstract class MindNoteDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE notes ADD COLUMN scheduledZoneId TEXT NOT NULL DEFAULT 'UTC'"
                 )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS folders (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, position INTEGER NOT NULL, createdAt INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE notes_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        isScheduled INTEGER NOT NULL,
+                        scheduledAt INTEGER,
+                        scheduledZoneId TEXT NOT NULL DEFAULT 'UTC',
+                        reminderDelivered INTEGER NOT NULL,
+                        isPinned INTEGER NOT NULL DEFAULT 0,
+                        repeatRule TEXT,
+                        repeatUntil INTEGER,
+                        folderId INTEGER,
+                        isLocked INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(folderId) REFERENCES folders(id) ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO notes_new (
+                        id,title,createdAt,updatedAt,isScheduled,scheduledAt,
+                        scheduledZoneId,reminderDelivered,isPinned,
+                        repeatRule,repeatUntil,folderId,isLocked
+                    )
+                    SELECT id,title,createdAt,updatedAt,isScheduled,scheduledAt,
+                           scheduledZoneId,reminderDelivered,isPinned,
+                           NULL,NULL,NULL,0
+                    FROM notes
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE notes")
+                db.execSQL("ALTER TABLE notes_new RENAME TO notes")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notes_isScheduled_scheduledAt " +
+                        "ON notes(isScheduled,scheduledAt)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_updatedAt ON notes(updatedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId ON notes(folderId)")
             }
         }
 
@@ -63,6 +114,7 @@ abstract class MindNoteDatabase : RoomDatabase() {
                             )
                         }
                     }
+
                 }
 
                 db.execSQL(

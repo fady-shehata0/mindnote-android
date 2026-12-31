@@ -22,8 +22,8 @@ android {
         applicationId = "com.mindnote.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -62,6 +62,10 @@ android {
         jvmTarget = "17"
     }
 
+    lint {
+        disable += "UnrememberedMutableState"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -69,6 +73,9 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        resources.excludes += "/META-INF/**/LICENSE.txt"
+        resources.excludes += "/META-INF/*.version"
+        resources.excludes += "/kotlin/**.kotlin_builtins"
     }
 
     sourceSets {
@@ -94,6 +101,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.room:room-runtime:2.7.1")
     implementation("androidx.room:room-ktx:2.7.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.2")
+    implementation("androidx.biometric:biometric:1.1.0")
     ksp("androidx.room:room-compiler:2.7.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

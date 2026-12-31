@@ -4,6 +4,15 @@ import kotlinx.coroutines.flow.Flow
 
 class NoteRepository(private val dao: NoteDao) {
     val notes: Flow<List<Note>> = dao.observeAll()
+    suspend fun all(): List<Note> = dao.all()
+    val folders: Flow<List<Folder>> = dao.observeFolders()
+    suspend fun saveFolder(folder: Folder) = if (folder.id == 0L) dao.insertFolder(folder) else {
+        dao.updateFolder(folder); folder.id
+    }
+    suspend fun deleteFolder(folder: Folder) = dao.safelyDeleteFolder(folder)
+    suspend fun moveNoteToFolder(note: Note, folderId: Long?) =
+        dao.moveNoteToFolder(note.id, folderId)
+    fun folderNotes(folderId: Long) = dao.observeFolderNotes(folderId)
 
     fun search(query: String): Flow<List<Note>> {
         val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
