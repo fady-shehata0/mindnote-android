@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
@@ -126,6 +127,7 @@ import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
 import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.Folder
 import com.mindnote.app.data.LineSearchResult
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
@@ -147,6 +149,7 @@ private enum class Destination {
     HOME,
     GENERAL,
     SCHEDULED,
+    FOLDERS,
     SETTINGS
 }
 
@@ -179,6 +182,7 @@ fun MindNoteApp(
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val lineSearchResults by viewModel.lineSearchResults.collectAsStateWithLifecycle()
@@ -206,6 +210,11 @@ fun MindNoteApp(
     var lineEditor by remember { mutableStateOf<NoteLine?>(null) }
     var addLineVisible by remember { mutableStateOf(false) }
     var selectedLineIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var folderEditor by remember { mutableStateOf<Folder?>(null) }
+    var createFolderVisible by remember { mutableStateOf(false) }
+    var currentFolder by remember { mutableStateOf<Folder?>(null) }
+    var folderToDelete by remember { mutableStateOf<Folder?>(null) }
+    var moveNoteCandidate by remember { mutableStateOf<Note?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addNoteFocusRequester = remember { FocusRequester() }
@@ -363,6 +372,8 @@ fun MindNoteApp(
                     onClick = {
                         if (openedNote != null) {
                             addLineVisible = true
+                        } else if (destination == Destination.FOLDERS) {
+                            createFolderVisible = true
                         } else {
                             editorNote = null
                             editorVisible = true
@@ -422,6 +433,7 @@ fun MindNoteApp(
         } else when (destination) {
             Destination.HOME -> HomeScreen(
                 notes = notes,
+                folders = folders,
                 displayedNotes = searchResults,
                 lineSearchResults = lineSearchResults,
                 searchQuery = searchQuery,
@@ -448,7 +460,11 @@ fun MindNoteApp(
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
-                notes = searchResults.filterNot { it.isScheduled },
+                notes = searchResults
+                    .filterNot { it.isScheduled }
+                    .filter { currentFolder == null || it.folderId == currentFolder?.id },
+                currentFolderName = currentFolder?.name,
+                onClearFolder = { currentFolder = null },
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
@@ -483,6 +499,19 @@ fun MindNoteApp(
                 onTogglePin = viewModel::togglePinned,
                 modifier = Modifier.padding(innerPadding)
             )
+            Destination.FOLDERS -> FoldersScreen(
+                folders = folders,
+                notes = notes,
+                onCreate = { createFolderVisible = true },
+                onRename = { folderEditor = it },
+                onDelete = { folderToDelete = it },
+                onOpenFolder = { folder ->
+                    currentFolder = folder
+                    destination = Destination.GENERAL
+                    viewModel.setSearchQuery("")
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
             Destination.SETTINGS -> SettingsScreen(
                 themeMode = themeMode,
                 languageMode = languageMode,
@@ -503,6 +532,41 @@ fun MindNoteApp(
                 onShowLineNumbers = viewModel::setShowLineNumbers,
                 onShareImagesWithLines = viewModel::setShareImagesWithLines,
                 modifier = Modifier.padding(innerPadding)
+            )
+        }
+
+        if (createFolderVisible || folderEditor != null) {
+            FolderEditorDialog(
+                folder = folderEditor,
+                nextPosition = folders.size,
+                onDismiss = {
+                    createFolderVisible = false
+                    folderEditor = null
+                },
+                onSave = { folder ->
+                    viewModel.saveFolder(folder)
+                    createFolderVisible = false
+                    folderEditor = null
+                }
+            )
+        }
+
+        folderToDelete?.let { folder ->
+            AlertDialog(
+                onDismissRequest = { folderToDelete = null },
+                title = { Text(stringResource(R.string.delete_folder)) },
+                text = { Text(stringResource(R.string.delete_folder_warning, folder.name)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.deleteFolder(folder)
+                        folderToDelete = null
+                    }) { Text(stringResource(R.string.delete)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { folderToDelete = null }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
             )
         }
     }
@@ -617,7 +681,23 @@ fun MindNoteApp(
             onTogglePin = {
                 viewModel.togglePinned(note)
                 actionNote = null
+            },
+            onMove = {
+                moveNoteCandidate = note
+                actionNote = null
             }
+        )
+    }
+
+    moveNoteCandidate?.let { note ->
+        FolderSelectionDialog(
+            folders = folders,
+            selectedFolderId = note.folderId,
+            onSelect = { folderId ->
+                viewModel.moveNoteToFolder(note, folderId)
+                moveNoteCandidate = null
+            },
+            onDismiss = { moveNoteCandidate = null }
         )
     }
 
@@ -832,12 +912,14 @@ private fun destinationOptions() = listOf(
     DestinationOption(Destination.HOME, R.string.home, Icons.Default.Home),
     DestinationOption(Destination.GENERAL, R.string.general_notes, Icons.AutoMirrored.Filled.Note),
     DestinationOption(Destination.SCHEDULED, R.string.scheduled_notes, Icons.Default.Schedule),
+    DestinationOption(Destination.FOLDERS, R.string.folders, Icons.Default.Folder),
     DestinationOption(Destination.SETTINGS, R.string.settings, Icons.Default.Settings)
 )
 
 @Composable
 private fun HomeScreen(
     notes: List<Note>,
+    folders: List<Folder>,
     displayedNotes: List<Note>,
     lineSearchResults: List<LineSearchResult>,
     searchQuery: String,
@@ -872,7 +954,13 @@ private fun HomeScreen(
             } else {
                 item { SectionTitle(stringResource(R.string.search_line_results)) }
                 items(lineSearchResults, key = { it.line.id }) { result ->
-                    SearchLineCard(result, onOpenLineResult)
+                    SearchLineCard(
+                        result = result,
+                        folderName = notes.firstOrNull { it.id == result.line.noteId }
+                            ?.folderId
+                            ?.let { folderId -> folders.firstOrNull { it.id == folderId }?.name },
+                        onOpen = onOpenLineResult
+                    )
                 }
             }
         } else {
@@ -951,6 +1039,8 @@ private fun NotesScreen(
     onShare: (Note) -> Unit,
     onDelete: (Note) -> Unit,
     onTogglePin: (Note) -> Unit,
+    currentFolderName: String? = null,
+    onClearFolder: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (notes.isEmpty()) {
@@ -959,6 +1049,13 @@ private fun NotesScreen(
                 query = searchQuery,
                 onQueryChange = onSearchQueryChange
             )
+            if (currentFolderName != null) {
+                AssistChip(
+                    onClick = onClearFolder,
+                    label = { Text(stringResource(R.string.folder_filter, currentFolderName)) },
+                    leadingIcon = { Icon(Icons.Default.Close, contentDescription = null) }
+                )
+            }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
                     stringResource(
@@ -1004,6 +1101,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun SearchLineCard(
     result: LineSearchResult,
+    folderName: String?,
     onOpen: (LineSearchResult) -> Unit
 ) {
     Card(
@@ -1020,6 +1118,13 @@ private fun SearchLineCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
+            folderName?.let {
+                Text(
+                    stringResource(R.string.folder_name_value, it),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Text(
                 result.line.text.ifBlank { stringResource(R.string.empty_line) },
                 maxLines = 3,
@@ -1031,6 +1136,135 @@ private fun SearchLineCard(
             )
         }
     }
+}
+
+@Composable
+private fun FoldersScreen(
+    folders: List<Folder>,
+    notes: List<Note>,
+    onCreate: () -> Unit,
+    onRename: (Folder) -> Unit,
+    onDelete: (Folder) -> Unit,
+    onOpenFolder: (Folder) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                stringResource(R.string.folders),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        items(folders, key = Folder::id) { folder ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = { onOpenFolder(folder) },
+                        onLongClick = { onRename(folder) }
+                    )
+            ) {
+                ListItem(
+                    headlineContent = { Text(folder.name) },
+                    supportingContent = {
+                        Text(
+                            pluralStringResource(
+                                R.plurals.notes_count,
+                                notes.count { it.folderId == folder.id },
+                                notes.count { it.folderId == folder.id }
+                            )
+                        )
+                    },
+                    leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
+                    trailingContent = {
+                        Row {
+                            IconButton(onClick = { onRename(folder) }) {
+                                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.rename_folder))
+                            }
+                            IconButton(onClick = { onDelete(folder) }) {
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_folder))
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        item {
+            SettingsAction(Icons.Default.Add, stringResource(R.string.create_folder), onCreate)
+        }
+    }
+}
+
+@Composable
+private fun FolderEditorDialog(
+    folder: Folder?,
+    nextPosition: Int,
+    onDismiss: () -> Unit,
+    onSave: (Folder) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf(folder?.name.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (folder == null) R.string.create_folder else R.string.rename_folder)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(80) },
+                label = { Text(stringResource(R.string.folder_name)) }
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        folder?.copy(name = name.trim()) ?: Folder(
+                            name = name.trim(),
+                            position = nextPosition,
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                },
+                enabled = name.isNotBlank()
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun FolderSelectionDialog(
+    folders: List<Folder>,
+    selectedFolderId: Long?,
+    onSelect: (Long?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.move_to_folder)) },
+        text = {
+            Column {
+                ChoiceRow(stringResource(R.string.no_folder), selectedFolderId == null) {
+                    onSelect(null)
+                }
+                folders.forEach { folder ->
+                    ChoiceRow(folder.name, selectedFolderId == folder.id) {
+                        onSelect(folder.id)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
 }
 
 @Composable
@@ -1582,7 +1816,8 @@ private fun NoteActionSheet(
     onEdit: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
-    onTogglePin: () -> Unit
+    onTogglePin: () -> Unit,
+    onMove: () -> Unit
 ) {
     val title = note.title.ifBlank { stringResource(R.string.untitled_note) }
     ModalBottomSheet(
@@ -1614,6 +1849,11 @@ private fun NoteActionSheet(
                 )
             },
             leadingContent = { Icon(Icons.Default.PushPin, contentDescription = null) }
+        )
+        ListItem(
+            modifier = Modifier.combinedClickable(onClick = onMove, onLongClick = null),
+            headlineContent = { Text(stringResource(R.string.move_to_folder)) },
+            leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) }
         )
         ListItem(
             modifier = Modifier.combinedClickable(onClick = onDelete, onLongClick = null),

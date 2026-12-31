@@ -17,6 +17,33 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
     suspend fun all(): List<Note>
 
+    @Query("SELECT * FROM folders ORDER BY position ASC")
+    fun observeFolders(): Flow<List<Folder>>
+
+    @Insert
+    suspend fun insertFolder(folder: Folder): Long
+
+    @Update
+    suspend fun updateFolder(folder: Folder)
+
+    @Query("UPDATE notes SET folderId = NULL WHERE folderId = :folderId")
+    suspend fun clearFolderFromNotes(folderId: Long)
+
+    @Delete
+    suspend fun deleteFolder(folder: Folder)
+
+    @Transaction
+    suspend fun safelyDeleteFolder(folder: Folder) {
+        clearFolderFromNotes(folder.id)
+        deleteFolder(folder)
+    }
+
+    @Query("UPDATE notes SET folderId = :folderId WHERE id = :noteId")
+    suspend fun moveNoteToFolder(noteId: Long, folderId: Long?)
+
+    @Query("SELECT * FROM notes WHERE folderId = :folderId ORDER BY isPinned DESC, updatedAt DESC")
+    fun observeFolderNotes(folderId: Long): Flow<List<Note>>
+
     @Query(
         "SELECT DISTINCT notes.* FROM notes LEFT JOIN note_lines ON note_lines.noteId = notes.id " +
             "WHERE notes.title LIKE :pattern ESCAPE '\\' " +

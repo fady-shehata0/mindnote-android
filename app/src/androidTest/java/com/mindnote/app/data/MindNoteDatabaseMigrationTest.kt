@@ -5,6 +5,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -131,6 +132,30 @@ class MindNoteDatabaseMigrationTest {
         assertEquals(listOf("C", "A", "B"), lines.map(NoteLine::text))
         assertEquals(listOf(0, 1, 2), lines.map(NoteLine::position))
         database.close()
+    }
+
+    @Test
+    fun migrationFourToFiveAddsFoldersRepeatAndLockWithoutLosingNotes() {
+        helper.createDatabase("migration-4-5.db", 4).apply {
+            execSQL(
+                "INSERT INTO notes (id,title,createdAt,updatedAt,isScheduled,reminderDelivered,isPinned,scheduledZoneId) " +
+                    "VALUES (11,'Preserve',10,20,0,0,0,'UTC')"
+            )
+            close()
+        }
+        val database = helper.runMigrationsAndValidate(
+            "migration-4-5.db",
+            5,
+            true,
+            MindNoteDatabase.MIGRATION_4_5
+        )
+        database.query("SELECT title,repeatRule,folderId,isLocked FROM notes WHERE id=11").use {
+            it.moveToFirst()
+            assertEquals("Preserve", it.getString(0))
+            assertTrue(it.isNull(1))
+            assertTrue(it.isNull(2))
+            assertEquals(0, it.getInt(3))
+        }
     }
 
     companion object {

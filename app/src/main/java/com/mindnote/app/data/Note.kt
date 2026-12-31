@@ -4,10 +4,19 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
+import androidx.room.ForeignKey
 import java.time.ZoneId
 
 @Entity(
     tableName = "notes",
+    foreignKeys = [
+        ForeignKey(
+            entity = Folder::class,
+            parentColumns = ["id"],
+            childColumns = ["folderId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
     indices = [
         Index(value = ["isScheduled", "scheduledAt"]),
         Index(value = ["updatedAt"])

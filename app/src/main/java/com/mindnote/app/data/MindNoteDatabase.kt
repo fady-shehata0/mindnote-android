@@ -37,16 +37,52 @@ abstract class MindNoteDatabase : RoomDatabase() {
 
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE notes ADD COLUMN repeatRule TEXT")
-                db.execSQL("ALTER TABLE notes ADD COLUMN repeatUntil INTEGER")
-                db.execSQL("ALTER TABLE notes ADD COLUMN folderId INTEGER")
-                db.execSQL("ALTER TABLE notes ADD COLUMN isLocked INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId ON notes(folderId)")
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS folders (" +
                         "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                         "name TEXT NOT NULL, position INTEGER NOT NULL, createdAt INTEGER NOT NULL)"
                 )
+                db.execSQL(
+                    """
+                    CREATE TABLE notes_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        isScheduled INTEGER NOT NULL,
+                        scheduledAt INTEGER,
+                        scheduledZoneId TEXT NOT NULL DEFAULT 'UTC',
+                        reminderDelivered INTEGER NOT NULL,
+                        isPinned INTEGER NOT NULL DEFAULT 0,
+                        repeatRule TEXT,
+                        repeatUntil INTEGER,
+                        folderId INTEGER,
+                        isLocked INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY(folderId) REFERENCES folders(id) ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO notes_new (
+                        id,title,createdAt,updatedAt,isScheduled,scheduledAt,
+                        scheduledZoneId,reminderDelivered,isPinned,
+                        repeatRule,repeatUntil,folderId,isLocked
+                    )
+                    SELECT id,title,createdAt,updatedAt,isScheduled,scheduledAt,
+                           scheduledZoneId,reminderDelivered,isPinned,
+                           NULL,NULL,NULL,0
+                    FROM notes
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE notes")
+                db.execSQL("ALTER TABLE notes_new RENAME TO notes")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_notes_isScheduled_scheduledAt " +
+                        "ON notes(isScheduled,scheduledAt)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_updatedAt ON notes(updatedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_folderId ON notes(folderId)")
             }
         }
 

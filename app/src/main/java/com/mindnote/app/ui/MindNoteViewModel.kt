@@ -11,6 +11,7 @@ import com.mindnote.app.data.Note
 import com.mindnote.app.data.NoteImport
 import com.mindnote.app.data.NoteLine
 import com.mindnote.app.data.LineSearchResult
+import com.mindnote.app.data.Folder
 import com.mindnote.app.data.LegacyNoteText
 import com.mindnote.app.data.NoteRepository
 import com.mindnote.app.data.ThemeMode
@@ -45,6 +46,11 @@ class MindNoteViewModel(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         emptyList()
+    )
+    val folders = repository.folders.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        emptyList<Folder>()
     )
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -133,6 +139,21 @@ class MindNoteViewModel(
         viewModelScope.launch {
             repository.save(note.copy(isPinned = !note.isPinned))
         }
+    }
+
+    fun saveFolder(folder: Folder) {
+        viewModelScope.launch { repository.saveFolder(folder) }
+    }
+
+    fun deleteFolder(folder: Folder) {
+        viewModelScope.launch {
+            repository.deleteFolder(folder)
+            _message.value = UiMessage.DELETED
+        }
+    }
+
+    fun moveNoteToFolder(note: Note, folderId: Long?) {
+        viewModelScope.launch { repository.moveNoteToFolder(note, folderId) }
     }
 
     fun setTheme(mode: ThemeMode) {
