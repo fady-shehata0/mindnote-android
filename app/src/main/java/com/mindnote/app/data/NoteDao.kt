@@ -65,6 +65,9 @@ interface NoteDao {
     @Query("SELECT id FROM note_lines WHERE noteId = :noteId ORDER BY position ASC")
     suspend fun lineIds(noteId: Long): List<Long>
 
+    @Query("SELECT imageFile FROM note_lines WHERE imageFile IS NOT NULL")
+    suspend fun imageFiles(): List<String>
+
     @Query("DELETE FROM note_lines WHERE noteId = :noteId")
     suspend fun deleteLines(noteId: Long)
 

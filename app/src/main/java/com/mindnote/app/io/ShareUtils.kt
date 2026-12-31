@@ -34,6 +34,39 @@ object ShareUtils {
         }
         context.startActivity(Intent.createChooser(intent, note.title.ifBlank { "MindNote" }))
     }
+
+    fun shareLine(context: Context, line: NoteLine) {
+        if (line.imageFile == null) {
+            context.startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, line.text)
+                    },
+                    line.text.take(40)
+                )
+            )
+            return
+        }
+        val image = LineImageStore.file(context, line.imageFile)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            image
+        )
+        context.startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, line.text)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    clipData = android.content.ClipData.newRawUri(line.imageDescription, uri)
+                },
+                line.imageDescription?.ifBlank { line.text }.orEmpty().take(40)
+            )
+        )
+    }
 }
 
 private const val CACHE_MAX_AGE = 24L * 60L * 60L * 1000L

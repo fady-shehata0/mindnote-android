@@ -2,7 +2,6 @@ package com.mindnote.app.ui
 
 import android.content.Context
 import android.net.Uri
-import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -16,6 +15,7 @@ import com.mindnote.app.data.NoteRepository
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
 import com.mindnote.app.io.ShareUtils
+import com.mindnote.app.io.LineImageStore
 import com.mindnote.app.reminder.ReminderScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -101,7 +101,9 @@ class MindNoteViewModel(
     fun delete(note: Note) {
         viewModelScope.launch {
             ReminderScheduler.cancel(app, note.id)
+            val lines = repository.linesFor(note.id)
             repository.delete(note)
+            lines.forEach { LineImageStore.delete(app, it.imageFile) }
             _message.value = UiMessage.DELETED
         }
     }
@@ -164,6 +166,7 @@ class MindNoteViewModel(
         viewModelScope.launch {
             val remaining = repository.linesFor(line.noteId).filterNot { it.id == line.id }
             repository.deleteLine(line)
+            LineImageStore.delete(app, line.imageFile)
             if (remaining.isNotEmpty()) {
                 repository.reorderLines(line.noteId, remaining.map(NoteLine::id))
             } else {
@@ -194,12 +197,62 @@ class MindNoteViewModel(
         }
     }
 
-    fun shareLine(context: Context, line: NoteLine) {
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, line.text)
+    fun shareLine(context: Context, line: NoteLine) =
+        ShareUtils.shareLine(context, line)
+
+    fun attachImage(
+        context: Context,
+        lineId: Long,
+        uri: Uri,
+        description: String
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val line = activeLines.value.firstOrNull { it.id == lineId }
+                    ?: throw IllegalArgumentException("Line not found")
+                val newName = withContext(Dispatchers.IO) {
+                    LineImageStore.import(context, uri)
+                }
+                repository.saveLine(
+                    line.copy(
+                        imageFile = newName,
+                        imageDescription = description,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                LineImageStore.delete(context, line.imageFile)
+            }.onSuccess {
+                _message.value = UiMessage.SAVED
+            }.onFailure {
+                _message.value = UiMessage.IMPORT_FAILED
+            }
         }
-        context.startActivity(Intent.createChooser(intent, line.text.take(40)))
+    }
+
+    fun removeLineImage(context: Context, line: NoteLine) {
+        viewModelScope.launch {
+            repository.saveLine(
+                line.copy(
+                    imageFile = null,
+                    imageDescription = null,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            LineImageStore.delete(context, line.imageFile)
+            _message.value = UiMessage.DELETED
+        }
+    }
+
+    fun updateImageDescription(line: NoteLine, description: String) {
+        viewModelScope.launch {
+            repository.saveLine(
+                line.copy(
+                    imageDescription = description,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            _message.value = UiMessage.SAVED
+        }
     }
 
     suspend fun prepareImport(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {

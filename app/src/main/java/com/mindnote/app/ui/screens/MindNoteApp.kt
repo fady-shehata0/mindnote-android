@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +97,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -132,6 +135,10 @@ import com.mindnote.app.reminder.ReminderTime
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.mindnote.app.io.LineImageStore
 
 private enum class Destination {
     HOME,
@@ -157,6 +164,10 @@ fun MindNoteApp(
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    pendingImageUri: Uri?,
+    pendingImageLineId: Long?,
+    onConsumeImage: () -> Unit,
+    onPickImage: (Long) -> Unit,
     permissionRevision: Int
 ) {
     val context = LocalContext.current
@@ -178,6 +189,7 @@ fun MindNoteApp(
     var aboutOpen by remember { mutableStateOf(false) }
     var openedNote by remember { mutableStateOf<Note?>(null) }
     var selectedLineId by remember { mutableStateOf<Long?>(null) }
+    var imageDescriptionLine by remember { mutableStateOf<NoteLine?>(null) }
     var lineEditor by remember { mutableStateOf<NoteLine?>(null) }
     var addLineVisible by remember { mutableStateOf(false) }
     var selectedLineIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -381,6 +393,7 @@ fun MindNoteApp(
                     } else viewModel.moveLine(line, 1)
                 },
                 onShare = { viewModel.shareLine(context, it) },
+                onImage = { onPickImage(it.id) },
                 onToggleSelected = { line ->
                     selectedLineIds = if (line.id in selectedLineIds) {
                         selectedLineIds - line.id
@@ -513,13 +526,43 @@ fun MindNoteApp(
                     lineEditor = line
                 },
                 onShare = { viewModel.shareLine(context, line) },
-                onImage = {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(context.getString(R.string.image_coming_next))
-                    }
+                onImage = { onPickImage(line.id) },
+                onDeleteImage = {
+                    viewModel.removeLineImage(context, line)
+                    selectedLineId = null
+                },
+                onEditImageDescription = {
+                    selectedLineId = null
+                    imageDescriptionLine = line
                 }
             )
         }
+    }
+
+    if (pendingImageUri != null && pendingImageLineId != null) {
+        ImageDescriptionDialog(
+            onDismiss = onConsumeImage,
+            onSave = { description ->
+                viewModel.attachImage(
+                    context,
+                    pendingImageLineId,
+                    pendingImageUri,
+                    description
+                )
+                onConsumeImage()
+            }
+        )
+    }
+
+    imageDescriptionLine?.let { line ->
+        ImageDescriptionDialog(
+            initialDescription = line.imageDescription.orEmpty(),
+            onDismiss = { imageDescriptionLine = null },
+            onSave = { description ->
+                viewModel.updateImageDescription(line, description)
+                imageDescriptionLine = null
+            }
+        )
     }
 
     actionNote?.let { note ->
@@ -840,6 +883,7 @@ private fun NoteLinesScreen(
     onMoveUp: (NoteLine) -> Unit,
     onMoveDown: (NoteLine) -> Unit,
     onShare: (NoteLine) -> Unit,
+    onImage: (NoteLine) -> Unit,
     onToggleSelected: (NoteLine) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -867,6 +911,7 @@ private fun NoteLinesScreen(
                 onMoveUp = onMoveUp,
                 onMoveDown = onMoveDown,
                 onShare = onShare,
+                onImage = onImage,
                 onToggleSelected = onToggleSelected
             )
         }
@@ -886,6 +931,7 @@ private fun NoteLineCard(
     onMoveUp: (NoteLine) -> Unit,
     onMoveDown: (NoteLine) -> Unit,
     onShare: (NoteLine) -> Unit,
+    onImage: (NoteLine) -> Unit,
     onToggleSelected: (NoteLine) -> Unit
 ) {
     val edit = stringResource(R.string.edit_line)
@@ -928,7 +974,7 @@ private fun NoteLineCard(
                     CustomAccessibilityAction(up) { onMoveUp(line); true },
                     CustomAccessibilityAction(down) { onMoveDown(line); true },
                     CustomAccessibilityAction(share) { onShare(line); true },
-                    CustomAccessibilityAction(image) { onOpen(line); true },
+                    CustomAccessibilityAction(image) { onImage(line); true },
                     CustomAccessibilityAction(select) { onToggleSelected(line); true }
                 )
                 role = Role.Button
@@ -1415,6 +1461,48 @@ private fun LineEditorDialog(
 }
 
 @Composable
+private fun ImageDescriptionDialog(
+    initialDescription: String = "",
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var description by rememberSaveable { mutableStateOf(initialDescription) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.image_description_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.image_description_help))
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = {
+                        description = it.take(NoteJson.MAX_IMAGE_DESCRIPTION_LENGTH)
+                    },
+                    label = { Text(stringResource(R.string.image_description)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(description.trim()) },
+                enabled = description.isNotBlank()
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onSave("") }) {
+                    Text(stringResource(R.string.without_description))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        }
+    )
+}
+
+@Composable
 private fun LineDetailDialog(
     line: NoteLine,
     position: Int,
@@ -1422,8 +1510,20 @@ private fun LineDetailDialog(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
-    onImage: () -> Unit
+    onImage: () -> Unit,
+    onDeleteImage: () -> Unit,
+    onEditImageDescription: () -> Unit
 ) {
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(null, line.imageFile) {
+        value = line.imageFile?.let { name ->
+            withContext(Dispatchers.IO) {
+                LineImageStore.file(context, name)
+                    .takeIf { it.exists() }
+                    ?.let { BitmapFactory.decodeFile(it.absolutePath) }
+            }
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.AutoMirrored.Filled.Note, contentDescription = null) },
@@ -1431,11 +1531,18 @@ private fun LineDetailDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(line.text.ifBlank { stringResource(R.string.empty_line) })
-                if (line.imageFile != null) {
+                if (bitmap != null) {
                     Text(
                         line.imageDescription?.takeIf(String::isNotBlank)
                             ?: stringResource(R.string.image_without_description),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Image(
+                        bitmap = bitmap!!.asImageBitmap(),
+                        contentDescription = line.imageDescription?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.image_without_description),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                        contentScale = ContentScale.Fit
                     )
                 }
             }
@@ -1449,6 +1556,14 @@ private fun LineDetailDialog(
             Row {
                 IconButton(onClick = onImage) {
                     Icon(Icons.Default.Image, contentDescription = stringResource(R.string.add_change_image))
+                }
+                if (line.imageFile != null) {
+                    IconButton(onClick = onEditImageDescription) {
+                        Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_image_description))
+                    }
+                    IconButton(onClick = onDeleteImage) {
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_image))
+                    }
                 }
                 IconButton(onClick = onShare) {
                     Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_line))

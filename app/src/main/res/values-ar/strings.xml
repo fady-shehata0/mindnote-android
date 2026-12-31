@@ -87,6 +87,12 @@
     <string name="delete_selected">حذف المحدد</string>
     <string name="cancel_selection">إلغاء التحديد</string>
     <string name="image_coming_next">يتم تفعيل أدوات الصور في هذا الإصدار</string>
+    <string name="image_description_title">ضع وصفًا للصورة</string>
+    <string name="image_description_help">يقرأ قارئ الشاشة هذا الوصف حتى يعرف المستخدم الكفيف محتوى الصورة.</string>
+    <string name="image_description">وصف الصورة</string>
+    <string name="without_description">بدون وصف</string>
+    <string name="edit_image_description">تعديل وصف الصورة</string>
+    <string name="delete_image">حذف الصورة</string>
     <string name="about_description">MindNote تطبيق بسيط وسهل الوصول للملاحظات والتنبيهات. تبقى ملاحظاتك على جهازك إلا إذا اخترت مشاركتها أو تصديرها.</string>
     <string name="version_label">الإصدار %1$s</string>
     <string name="confirm_import">هل تريد استيراد ملف MindNote؟ سيتم التحقق من الملاحظات وإضافتها دون استبدال الملاحظات الحالية.</string>

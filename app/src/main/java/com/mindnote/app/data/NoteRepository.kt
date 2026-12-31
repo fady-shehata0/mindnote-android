@@ -48,6 +48,8 @@ class NoteRepository(private val dao: NoteDao) {
 
     suspend fun delete(note: Note) = dao.delete(note)
 
+    suspend fun imageFiles(): List<String> = dao.imageFiles()
+
     suspend fun pendingReminders(now: Long): List<Note> = dao.pendingReminders(now)
 
     suspend fun markReminderDelivered(id: Long) = dao.markReminderDelivered(id)
