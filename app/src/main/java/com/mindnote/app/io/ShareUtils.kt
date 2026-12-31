@@ -35,8 +35,8 @@ object ShareUtils {
         context.startActivity(Intent.createChooser(intent, note.title.ifBlank { "MindNote" }))
     }
 
-    fun shareLine(context: Context, line: NoteLine) {
-        if (line.imageFile == null) {
+    fun shareLine(context: Context, line: NoteLine, includeImage: Boolean = false) {
+        if (line.imageFile == null || !includeImage) {
             context.startActivity(
                 Intent.createChooser(
                     Intent(Intent.ACTION_SEND).apply {

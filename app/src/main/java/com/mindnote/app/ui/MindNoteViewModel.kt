@@ -66,6 +66,11 @@ class MindNoteViewModel(
 
     private val _languageMode = MutableStateFlow(app.preferences.languageMode)
     val languageMode: StateFlow<LanguageMode> = _languageMode.asStateFlow()
+    private val _showLineNumbers = MutableStateFlow(app.preferences.showLineNumbers)
+    val showLineNumbers = _showLineNumbers.asStateFlow()
+    private val _shareImagesWithLines =
+        MutableStateFlow(app.preferences.shareImagesWithLines)
+    val shareImagesWithLines = _shareImagesWithLines.asStateFlow()
 
     private val _message = MutableStateFlow<UiMessage?>(null)
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
@@ -138,6 +143,16 @@ class MindNoteViewModel(
         _searchQuery.value = query
     }
 
+    fun setShowLineNumbers(value: Boolean) {
+        app.preferences.showLineNumbers = value
+        _showLineNumbers.value = value
+    }
+
+    fun setShareImagesWithLines(value: Boolean) {
+        app.preferences.shareImagesWithLines = value
+        _shareImagesWithLines.value = value
+    }
+
     fun openNote(noteId: Long) {
         _activeNoteId.value = noteId
     }
@@ -208,7 +223,7 @@ class MindNoteViewModel(
     }
 
     fun shareLine(context: Context, line: NoteLine) =
-        ShareUtils.shareLine(context, line)
+        ShareUtils.shareLine(context, line, _shareImagesWithLines.value)
 
     fun attachImage(
         context: Context,

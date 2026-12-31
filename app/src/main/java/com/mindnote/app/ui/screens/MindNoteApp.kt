@@ -181,6 +181,8 @@ fun MindNoteApp(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
     val activeLines by viewModel.activeLines.collectAsStateWithLifecycle()
+    val showLineNumbers by viewModel.showLineNumbers.collectAsStateWithLifecycle()
+    val shareImagesWithLines by viewModel.shareImagesWithLines.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -384,6 +386,7 @@ fun MindNoteApp(
             NoteLinesScreen(
                 note = openedNote!!,
                 lines = activeLines,
+                showLineNumbers = showLineNumbers,
                 selectedIds = selectedLineIds,
                 onOpen = { selectedLineId = it.id },
                 onEdit = { lineEditor = it },
@@ -484,6 +487,10 @@ fun MindNoteApp(
                 onRequestExactAlarms = onRequestExactAlarms,
                 onOpenBatterySettings = onOpenBatterySettings,
                 permissionRevision = permissionRevision,
+                showLineNumbers = showLineNumbers,
+                shareImagesWithLines = shareImagesWithLines,
+                onShowLineNumbers = viewModel::setShowLineNumbers,
+                onShareImagesWithLines = viewModel::setShareImagesWithLines,
                 modifier = Modifier.padding(innerPadding)
             )
         }
@@ -999,6 +1006,7 @@ private fun SearchLineCard(
 private fun NoteLinesScreen(
     note: Note,
     lines: List<NoteLine>,
+    showLineNumbers: Boolean,
     selectedIds: Set<Long>,
     onOpen: (NoteLine) -> Unit,
     onEdit: (NoteLine) -> Unit,
@@ -1026,6 +1034,7 @@ private fun NoteLinesScreen(
         items(lines, key = NoteLine::id) { line ->
             NoteLineCard(
                 line = line,
+                showLineNumbers = showLineNumbers,
                 total = lines.size,
                 selected = line.id in selectedIds,
                 onOpen = onOpen,
@@ -1046,6 +1055,7 @@ private fun NoteLinesScreen(
 @Composable
 private fun NoteLineCard(
     line: NoteLine,
+    showLineNumbers: Boolean,
     total: Int,
     selected: Boolean,
     onOpen: (NoteLine) -> Unit,
@@ -1064,20 +1074,6 @@ private fun NoteLineCard(
     val share = stringResource(R.string.share_line)
     val image = stringResource(R.string.add_change_image)
     val select = stringResource(R.string.select_line)
-    val plainDescription = stringResource(
-        R.string.line_accessibility_plain,
-        line.position + 1,
-        total,
-        line.text.ifBlank { stringResource(R.string.empty_line) }
-    )
-    val description = stringResource(
-        R.string.line_accessibility,
-        line.position + 1,
-        total,
-        line.text.ifBlank { stringResource(R.string.empty_line) },
-        line.imageDescription?.takeIf(String::isNotBlank)
-            ?: stringResource(R.string.image_without_description)
-    )
     val selectedState = stringResource(
         if (selected) R.string.line_selected else R.string.line_not_selected
     )
@@ -1089,7 +1085,6 @@ private fun NoteLineCard(
                 onLongClick = { onToggleSelected(line) }
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = if (line.imageFile != null) description else plainDescription
                 stateDescription = selectedState
                 customActions = listOf(
                     CustomAccessibilityAction(edit) { onEdit(line); true },
@@ -1108,11 +1103,20 @@ private fun NoteLineCard(
                 line.text.ifBlank { stringResource(R.string.empty_line) },
                 style = MaterialTheme.typography.bodyLarge
             )
-            Text(
-                stringResource(R.string.line_position, line.position + 1, total),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (showLineNumbers) {
+                Text(
+                    stringResource(R.string.line_position, line.position + 1, total),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (line.imageFile != null) {
+                Text(
+                    line.imageDescription?.takeIf(String::isNotBlank)
+                        ?: stringResource(R.string.image_without_description),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
     }
 }
@@ -1283,6 +1287,10 @@ private fun SettingsScreen(
     onRequestExactAlarms: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     permissionRevision: Int,
+    showLineNumbers: Boolean,
+    shareImagesWithLines: Boolean,
+    onShowLineNumbers: (Boolean) -> Unit,
+    onShareImagesWithLines: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1334,6 +1342,29 @@ private fun SettingsScreen(
                 stringResource(R.string.arabic),
                 selected = languageMode == LanguageMode.ARABIC,
                 onClick = { onLanguageSelected(LanguageMode.ARABIC) }
+            )
+        }
+        SettingsGroup(stringResource(R.string.reading_and_sharing)) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.show_line_numbers)) },
+                trailingContent = {
+                    Switch(
+                        checked = showLineNumbers,
+                        onCheckedChange = onShowLineNumbers
+                    )
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.share_line_images)) },
+                supportingContent = {
+                    Text(stringResource(R.string.share_line_images_help))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = shareImagesWithLines,
+                        onCheckedChange = onShareImagesWithLines
+                    )
+                }
             )
         }
         SettingsGroup(stringResource(R.string.backup_and_restore)) {

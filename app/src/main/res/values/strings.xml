@@ -116,6 +116,10 @@
     <string name="contact_facebook">Facebook — Fady Shehata</string>
     <string name="contact_telegram">Telegram — fady_shehata</string>
     <string name="contact_email">Email — fady.shehata.eg@gmail.com</string>
+    <string name="reading_and_sharing">Reading and sharing</string>
+    <string name="show_line_numbers">Read line position</string>
+    <string name="share_line_images">Share images with lines</string>
+    <string name="share_line_images_help">When enabled, sharing a line includes its image file as well as its text.</string>
     <string name="contact_subject">MindNote feedback</string>
     <string name="store_url">https://github.com/fady-shehata0/mindnote-android/releases/latest</string>
     <string name="untitled_note">Untitled note</string>
