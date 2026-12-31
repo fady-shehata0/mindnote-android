@@ -7,7 +7,7 @@
 - Package: `com.mindnote.app`
 - Minimum Android: 8.0 / API 26
 - Target Android: 36
-- SHA-256: `0e71cb5b2a71709dfd8c88b1143b1e2e2cbe75f7cc9a7cec9d8ee5b9dce0a80a`
+- SHA-256: `99107af8dcc5f83866499aebac2a62062948578da63aebf031f648190ac6ea3b`
 
 ## العربية
 
