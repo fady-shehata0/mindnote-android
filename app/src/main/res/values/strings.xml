@@ -120,6 +120,13 @@
     <string name="show_line_numbers">Read line position</string>
     <string name="share_line_images">Share images with lines</string>
     <string name="share_line_images_help">When enabled, sharing a line includes its image file as well as its text.</string>
+    <string name="choose_backup_folder">Choose weekly backup folder</string>
+    <string name="last_backup">Last backup</string>
+    <string name="no_backup_yet">No backup has run yet</string>
+    <string name="backup_status">Backup status</string>
+    <string name="waiting_for_backup">Waiting for the weekly backup</string>
+    <string name="backups_channel">MindNote backups</string>
+    <string name="backup_success">MindNote backup completed</string>
     <string name="contact_subject">MindNote feedback</string>
     <string name="store_url">https://github.com/fady-shehata0/mindnote-android/releases/latest</string>
     <string name="untitled_note">Untitled note</string>

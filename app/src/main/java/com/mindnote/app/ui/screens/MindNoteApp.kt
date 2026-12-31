@@ -169,6 +169,10 @@ fun MindNoteApp(
     pendingImageLineId: Long?,
     onConsumeImage: () -> Unit,
     onPickImage: (Long) -> Unit,
+    onChooseBackupFolder: () -> Unit,
+    backupFolderUri: String?,
+    lastBackupTime: Long,
+    lastBackupResult: String,
     permissionRevision: Int
 ) {
     val context = LocalContext.current
@@ -486,6 +490,10 @@ fun MindNoteApp(
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
                 onOpenBatterySettings = onOpenBatterySettings,
+                onChooseBackupFolder = onChooseBackupFolder,
+                backupFolderUri = backupFolderUri,
+                lastBackupTime = lastBackupTime,
+                lastBackupResult = lastBackupResult,
                 permissionRevision = permissionRevision,
                 showLineNumbers = showLineNumbers,
                 shareImagesWithLines = shareImagesWithLines,
@@ -1286,6 +1294,10 @@ private fun SettingsScreen(
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onChooseBackupFolder: () -> Unit,
+    backupFolderUri: String?,
+    lastBackupTime: Long,
+    lastBackupResult: String,
     permissionRevision: Int,
     showLineNumbers: Boolean,
     shareImagesWithLines: Boolean,
@@ -1370,6 +1382,27 @@ private fun SettingsScreen(
         SettingsGroup(stringResource(R.string.backup_and_restore)) {
             SettingsAction(Icons.Default.Upload, stringResource(R.string.import_notes), onImport)
             SettingsAction(Icons.Default.Download, stringResource(R.string.export_notes), onExport)
+            SettingsAction(
+                Icons.Default.Settings,
+                stringResource(R.string.choose_backup_folder),
+                onChooseBackupFolder
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.last_backup)) },
+                supportingContent = {
+                    Text(
+                        if (lastBackupTime > 0) {
+                            formatDateTime(context, lastBackupTime)
+                        } else stringResource(R.string.no_backup_yet)
+                    )
+                }
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.backup_status)) },
+                supportingContent = { Text(lastBackupResult.ifBlank {
+                    stringResource(R.string.waiting_for_backup)
+                }) }
+            )
         }
         SettingsGroup(stringResource(R.string.reminders_channel)) {
             ListItem(

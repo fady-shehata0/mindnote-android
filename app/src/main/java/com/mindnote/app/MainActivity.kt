@@ -23,6 +23,7 @@ import com.mindnote.app.reminder.ReminderReceiver
 import com.mindnote.app.ui.MindNoteViewModel
 import com.mindnote.app.ui.theme.MindNoteTheme
 import com.mindnote.app.ui.screens.MindNoteApp
+import com.mindnote.app.MindNoteApplication
 
 class MainActivity : AppCompatActivity() {
     private var pendingImportUri by mutableStateOf<Uri?>(null)
@@ -51,6 +52,18 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             pendingImageUri = uri
             if (uri == null) pendingImageLineId = null
+        }
+
+    private val folderLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                (application as MindNoteApplication).preferences.backupFolderUri = uri.toString()
+            }
         }
 
     private val exactAlarmLauncher =
@@ -91,6 +104,10 @@ class MainActivity : AppCompatActivity() {
                         pendingImageLineId = null
                     },
                     onPickImage = ::pickImage,
+                    onChooseBackupFolder = { folderLauncher.launch(null) },
+                    backupFolderUri = (application as MindNoteApplication).preferences.backupFolderUri,
+                    lastBackupTime = (application as MindNoteApplication).preferences.lastBackupTime,
+                    lastBackupResult = (application as MindNoteApplication).preferences.lastBackupResult,
                     permissionRevision = permissionRevision
                 )
             }

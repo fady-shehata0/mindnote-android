@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 
 class NoteRepository(private val dao: NoteDao) {
     val notes: Flow<List<Note>> = dao.observeAll()
+    suspend fun all(): List<Note> = dao.all()
 
     fun search(query: String): Flow<List<Note>> {
         val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

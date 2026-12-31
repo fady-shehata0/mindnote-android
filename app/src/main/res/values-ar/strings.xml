@@ -120,6 +120,13 @@
     <string name="show_line_numbers">قراءة رقم السطر</string>
     <string name="share_line_images">مشاركة صورة السطر</string>
     <string name="share_line_images_help">عند التفعيل، تشمل مشاركة السطر ملف الصورة مع النص.</string>
+    <string name="choose_backup_folder">اختيار مجلد النسخ الأسبوعية</string>
+    <string name="last_backup">آخر نسخة احتياطية</string>
+    <string name="no_backup_yet">لم تُنشأ نسخة بعد</string>
+    <string name="backup_status">حالة النسخة</string>
+    <string name="waiting_for_backup">بانتظار النسخة الأسبوعية</string>
+    <string name="backups_channel">نسخ MindNote الاحتياطية</string>
+    <string name="backup_success">اكتملت نسخة MindNote الاحتياطية</string>
     <string name="contact_subject">ملاحظات حول MindNote</string>
     <string name="store_url">https://github.com/fady-shehata0/mindnote-android/releases/latest</string>
     <string name="untitled_note">ملاحظة بلا عنوان</string>

@@ -14,6 +14,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
     fun observeAll(): Flow<List<Note>>
 
+    @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC")
+    suspend fun all(): List<Note>
+
     @Query(
         "SELECT DISTINCT notes.* FROM notes LEFT JOIN note_lines ON note_lines.noteId = notes.id " +
             "WHERE notes.title LIKE :pattern ESCAPE '\\' " +
