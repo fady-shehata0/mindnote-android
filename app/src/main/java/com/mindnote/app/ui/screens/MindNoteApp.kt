@@ -126,6 +126,7 @@ import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
 import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.LineSearchResult
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
 import com.mindnote.app.io.ShareUtils
@@ -174,6 +175,7 @@ fun MindNoteApp(
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val lineSearchResults by viewModel.lineSearchResults.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -407,6 +409,7 @@ fun MindNoteApp(
             Destination.HOME -> HomeScreen(
                 notes = notes,
                 displayedNotes = searchResults,
+                lineSearchResults = lineSearchResults,
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
@@ -421,6 +424,13 @@ fun MindNoteApp(
                 onShare = { viewModel.shareNote(context, it) },
                 onDelete = { deleteCandidate = it },
                 onTogglePin = viewModel::togglePinned,
+                onOpenLineResult = { result ->
+                    notes.firstOrNull { it.id == result.line.noteId }?.let {
+                        openedNote = it
+                        selectedLineId = result.line.id
+                        viewModel.openNote(it.id)
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
             Destination.GENERAL -> NotesScreen(
@@ -723,6 +733,7 @@ private fun destinationOptions() = listOf(
 private fun HomeScreen(
     notes: List<Note>,
     displayedNotes: List<Note>,
+    lineSearchResults: List<LineSearchResult>,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onOpen: (Note) -> Unit,
@@ -731,6 +742,7 @@ private fun HomeScreen(
     onShare: (Note) -> Unit,
     onDelete: (Note) -> Unit,
     onTogglePin: (Note) -> Unit,
+    onOpenLineResult: (LineSearchResult) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scheduled = displayedNotes.filter {
@@ -748,8 +760,18 @@ private fun HomeScreen(
                 onQueryChange = onSearchQueryChange
             )
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (searchQuery.isNotBlank()) {
+            if (lineSearchResults.isEmpty()) {
+                item { EmptyState(stringResource(R.string.no_search_results)) }
+            } else {
+                item { SectionTitle(stringResource(R.string.search_line_results)) }
+                items(lineSearchResults, key = { it.line.id }) { result ->
+                    SearchLineCard(result, onOpenLineResult)
+                }
+            }
+        } else {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         SummaryCard(
                     title = pluralStringResource(R.plurals.notes_count, notes.size, notes.size),
                             icon = Icons.AutoMirrored.Filled.Note,
@@ -760,27 +782,28 @@ private fun HomeScreen(
                     icon = Icons.Default.Notifications,
                     modifier = Modifier.weight(1f)
                 )
+                }
             }
-        }
-        item { SectionTitle(stringResource(R.string.upcoming_reminders)) }
-        if (scheduled.isEmpty()) {
-            item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
-        } else {
-            items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+            item { SectionTitle(stringResource(R.string.upcoming_reminders)) }
+            if (scheduled.isEmpty()) {
+                item { EmptyState(stringResource(R.string.no_upcoming_reminders)) }
+            } else {
+                items(scheduled.take(3), key = { "upcoming-${it.id}" }) {
+                    NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+                }
             }
-        }
-        item { SectionTitle(stringResource(R.string.recent_notes)) }
-        if (displayedNotes.isEmpty()) {
-            item {
-                EmptyState(
-                    stringResource(if (searchQuery.isBlank()) R.string.empty_notes else R.string.no_search_results),
-                    if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
-                )
-            }
-        } else {
-            items(displayedNotes.take(8), key = { "recent-${it.id}" }) {
-                NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+            item { SectionTitle(stringResource(R.string.recent_notes)) }
+            if (displayedNotes.isEmpty()) {
+                item {
+                    EmptyState(
+                        stringResource(R.string.empty_notes),
+                        stringResource(R.string.empty_notes_hint)
+                    )
+                }
+            } else {
+                items(displayedNotes.take(8), key = { "recent-${it.id}" }) {
+                    NoteCard(it, onOpen, onLongPress, onEdit, onShare, onDelete, onTogglePin)
+                }
             }
         }
         item { Spacer(Modifier.height(80.dp)) }
@@ -870,6 +893,38 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun SearchLineCard(
+    result: LineSearchResult,
+    onOpen: (LineSearchResult) -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = { onOpen(result) }, onLongClick = null)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+            }
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                result.noteTitle.ifBlank { stringResource(R.string.untitled_note) },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                result.line.text.ifBlank { stringResource(R.string.empty_line) },
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                stringResource(R.string.search_line_position, result.line.position + 1),
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+    }
 }
 
 @Composable

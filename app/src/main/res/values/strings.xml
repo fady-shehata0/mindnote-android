@@ -63,6 +63,8 @@
     <string name="note_pinned">Pinned note</string>
     <string name="search_notes">Search notes</string>
     <string name="no_search_results">No matching notes</string>
+    <string name="search_line_results">Matching lines</string>
+    <string name="search_line_position">Line %1$d in this note</string>
     <string name="back">Back</string>
     <string name="add_line">Add line</string>
     <string name="edit_line">Edit line</string>

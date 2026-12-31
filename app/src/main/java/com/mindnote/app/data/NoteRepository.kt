@@ -10,6 +10,11 @@ class NoteRepository(private val dao: NoteDao) {
         return if (escaped.isBlank()) notes else dao.observeMatching("%$escaped%")
     }
 
+    fun searchLines(query: String): Flow<List<LineSearchResult>> {
+        val escaped = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return dao.searchLines("%$escaped%")
+    }
+
     suspend fun save(note: Note): Long = if (note.id == 0L) {
         dao.insert(note)
     } else {

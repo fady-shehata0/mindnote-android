@@ -63,6 +63,8 @@
     <string name="note_pinned">ملاحظة مثبتة</string>
     <string name="search_notes">البحث في الملاحظات</string>
     <string name="no_search_results">لا توجد ملاحظات مطابقة</string>
+    <string name="search_line_results">السطور المطابقة</string>
+    <string name="search_line_position">السطر %1$d في هذه الملاحظة</string>
     <string name="back">رجوع</string>
     <string name="add_line">إضافة سطر</string>
     <string name="edit_line">تعديل السطر</string>

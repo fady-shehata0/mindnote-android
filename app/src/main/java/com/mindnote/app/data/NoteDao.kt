@@ -29,10 +29,12 @@ interface NoteDao {
     suspend fun linesFor(noteId: Long): List<NoteLine>
 
     @Query(
-        "SELECT * FROM note_lines WHERE text LIKE :pattern ESCAPE '\\' " +
-            "ORDER BY updatedAt DESC"
+        "SELECT note_lines.*, notes.title AS noteTitle FROM note_lines " +
+            "INNER JOIN notes ON notes.id = note_lines.noteId " +
+            "WHERE note_lines.text LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY note_lines.updatedAt DESC"
     )
-    fun searchLines(pattern: String): Flow<List<NoteLine>>
+    fun searchLines(pattern: String): Flow<List<LineSearchResult>>
 
     @Query(
         "SELECT * FROM notes WHERE isScheduled = 1 AND reminderDelivered = 0 " +

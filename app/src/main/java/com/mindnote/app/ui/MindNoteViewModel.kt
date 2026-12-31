@@ -10,6 +10,7 @@ import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
 import com.mindnote.app.data.NoteImport
 import com.mindnote.app.data.NoteLine
+import com.mindnote.app.data.LineSearchResult
 import com.mindnote.app.data.LegacyNoteText
 import com.mindnote.app.data.NoteRepository
 import com.mindnote.app.data.ThemeMode
@@ -45,6 +46,15 @@ class MindNoteViewModel(
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
     val searchResults: StateFlow<List<Note>> = searchQuery
         .flatMapLatest(repository::search)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
+    val lineSearchResults: StateFlow<List<LineSearchResult>> = searchQuery
+        .flatMapLatest { query ->
+            if (query.isBlank()) emptyFlow() else repository.searchLines(query)
+        }
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
