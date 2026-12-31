@@ -63,6 +63,30 @@
     <string name="note_pinned">Pinned note</string>
     <string name="search_notes">Search notes</string>
     <string name="no_search_results">No matching notes</string>
+    <string name="back">Back</string>
+    <string name="add_line">Add line</string>
+    <string name="edit_line">Edit line</string>
+    <string name="delete_line">Delete line</string>
+    <string name="move_line_up">Move line up</string>
+    <string name="move_line_down">Move line down</string>
+    <string name="share_line">Share line</string>
+    <string name="add_change_image">Add or change image</string>
+    <string name="select_line">Select line</string>
+    <string name="empty_line">Empty line</string>
+    <string name="line_text">Line text</string>
+    <string name="line_position">Line %1$d of %2$d</string>
+    <string name="line_accessibility_plain">Line %1$d of %2$d. %3$s.</string>
+    <string name="line_accessibility">Line %1$d of %2$d. %3$s. Has image: %4$s.</string>
+    <string name="image_without_description">Image without description</string>
+    <string name="line_selected">Selected</string>
+    <string name="line_not_selected">Not selected</string>
+    <string name="line_first">This line is already first</string>
+    <string name="line_last">This line is already last</string>
+    <string name="line_detail_title">Line %1$d of %2$d</string>
+    <string name="share_selected">Share selected</string>
+    <string name="delete_selected">Delete selected</string>
+    <string name="cancel_selection">Cancel selection</string>
+    <string name="image_coming_next">Image controls are being enabled in this release</string>
     <string name="about_description">MindNote is a focused, accessible note and reminder app. Your notes stay on your device unless you choose to share or export them.</string>
     <string name="version_label">Version %1$s</string>
     <string name="confirm_import">Import this MindNote file? Notes are validated and added without replacing existing notes.</string>
@@ -90,6 +114,10 @@
     <plurals name="confirm_import_count">
         <item quantity="one">Import this MindNote file? One validated note will be added without replacing existing notes.</item>
         <item quantity="other">Import this MindNote file? %1$d validated notes will be added without replacing existing notes.</item>
+    </plurals>
+    <plurals name="selected_lines_count">
+        <item quantity="one">%1$d line selected</item>
+        <item quantity="other">%1$d lines selected</item>
     </plurals>
     <plurals name="scheduled_count">
         <item quantity="one">%1$d upcoming</item>

@@ -33,6 +33,10 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreVert
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
@@ -97,6 +102,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -106,6 +112,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,6 +122,7 @@ import com.mindnote.app.BuildConfig
 import com.mindnote.app.R
 import com.mindnote.app.data.LanguageMode
 import com.mindnote.app.data.Note
+import com.mindnote.app.data.NoteLine
 import com.mindnote.app.data.ThemeMode
 import com.mindnote.app.io.NoteJson
 import com.mindnote.app.io.ShareUtils
@@ -159,6 +167,7 @@ fun MindNoteApp(
     val languageMode by viewModel.languageMode.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val preparedImport by viewModel.preparedImport.collectAsStateWithLifecycle()
+    val activeLines by viewModel.activeLines.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var editorNote by remember { mutableStateOf<Note?>(null) }
     var editorVisible by remember { mutableStateOf(false) }
@@ -167,9 +176,23 @@ fun MindNoteApp(
     var menuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var openedNote by remember { mutableStateOf<Note?>(null) }
+    var selectedLineId by remember { mutableStateOf<Long?>(null) }
+    var lineEditor by remember { mutableStateOf<NoteLine?>(null) }
+    var addLineVisible by remember { mutableStateOf(false) }
+    var selectedLineIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val addNoteFocusRequester = remember { FocusRequester() }
+
+    BackHandler(enabled = openedNote != null) {
+        if (selectedLineIds.isNotEmpty()) {
+            selectedLineIds = emptySet()
+        } else {
+            openedNote = null
+            viewModel.closeNote()
+        }
+    }
 
     LaunchedEffect(requestedNoteId, notes) {
         if (requestedNoteId != null) {
@@ -210,9 +233,38 @@ fun MindNoteApp(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    Text(openedNote?.title?.ifBlank { stringResource(R.string.untitled_note) }
+                        ?: stringResource(R.string.app_name))
+                },
+                navigationIcon = {
+                    if (openedNote != null) {
+                        IconButton(
+                            onClick = {
+                                if (selectedLineIds.isNotEmpty()) {
+                                    selectedLineIds = emptySet()
+                                } else {
+                                    openedNote = null
+                                    viewModel.closeNote()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                if (selectedLineIds.isNotEmpty()) Icons.Default.Close
+                                else Icons.Default.ArrowBack,
+                                contentDescription = stringResource(
+                                    if (selectedLineIds.isNotEmpty()) R.string.cancel_selection
+                                    else R.string.back
+                                )
+                            )
+                        }
+                    }
+                },
                 actions = {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                    if (openedNote == null) IconButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
                         Icon(
                             Icons.Default.MoreVert,
                             contentDescription = stringResource(R.string.more_options)
@@ -250,14 +302,31 @@ fun MindNoteApp(
             )
         },
         bottomBar = {
-            NavigationBar {
-                destinationOptions().forEach { item ->
-                    NavigationBarItem(
-                        selected = destination == item.destination,
-                        onClick = { destination = item.destination },
-                        icon = { Icon(item.icon, contentDescription = stringResource(item.label)) },
-                        label = { Text(stringResource(item.label)) }
-                    )
+            if (openedNote != null && selectedLineIds.isNotEmpty()) {
+                SelectionBar(
+                    count = selectedLineIds.size,
+                    onShare = {
+                        activeLines.filter { it.id in selectedLineIds }
+                            .forEach { viewModel.shareLine(context, it) }
+                        selectedLineIds = emptySet()
+                    },
+                    onDelete = {
+                        activeLines.filter { it.id in selectedLineIds }
+                            .forEach(viewModel::deleteLine)
+                        selectedLineIds = emptySet()
+                    },
+                    onCancel = { selectedLineIds = emptySet() }
+                )
+            } else if (openedNote == null) {
+                NavigationBar {
+                    destinationOptions().forEach { item ->
+                        NavigationBarItem(
+                            selected = destination == item.destination,
+                            onClick = { destination = item.destination },
+                            icon = { Icon(item.icon, contentDescription = stringResource(item.label)) },
+                            label = { Text(stringResource(item.label)) }
+                        )
+                    }
                 }
             }
         },
@@ -265,15 +334,21 @@ fun MindNoteApp(
             if (destination != Destination.SETTINGS) {
                 FloatingActionButton(
                     onClick = {
-                        editorNote = null
-                        editorVisible = true
+                        if (openedNote != null) {
+                            addLineVisible = true
+                        } else {
+                            editorNote = null
+                            editorVisible = true
+                        }
                     },
                     modifier = Modifier.focusRequester(addNoteFocusRequester),
                     containerColor = MaterialTheme.colorScheme.primary
                 ) {
                     Icon(
                         Icons.Default.Add,
-                        contentDescription = stringResource(R.string.add_note)
+                        contentDescription = stringResource(
+                            if (openedNote != null) R.string.add_line else R.string.add_note
+                        )
                     )
                 }
             }
@@ -287,15 +362,43 @@ fun MindNoteApp(
             }
         }
     ) { innerPadding ->
-        when (destination) {
+        if (openedNote != null) {
+            NoteLinesScreen(
+                note = openedNote!!,
+                lines = activeLines,
+                selectedIds = selectedLineIds,
+                onOpen = { selectedLineId = it.id },
+                onEdit = { lineEditor = it },
+                onDelete = viewModel::deleteLine,
+                onMoveUp = { line ->
+                    if (line.position == 0) {
+                        scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.line_first)) }
+                    } else viewModel.moveLine(line, -1)
+                },
+                onMoveDown = { line ->
+                    if (line.position == activeLines.lastIndex) {
+                        scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.line_last)) }
+                    } else viewModel.moveLine(line, 1)
+                },
+                onShare = { viewModel.shareLine(context, it) },
+                onToggleSelected = { line ->
+                    selectedLineIds = if (line.id in selectedLineIds) {
+                        selectedLineIds - line.id
+                    } else {
+                        selectedLineIds + line.id
+                    }
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        } else when (destination) {
             Destination.HOME -> HomeScreen(
                 notes = notes,
                 displayedNotes = searchResults,
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
-                    editorNote = it
-                    editorVisible = true
+                    openedNote = it
+                    viewModel.openNote(it.id)
                 },
                 onLongPress = { actionNote = it },
                 onEdit = {
@@ -312,8 +415,8 @@ fun MindNoteApp(
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
-                    editorNote = it
-                    editorVisible = true
+                    openedNote = it
+                    viewModel.openNote(it.id)
                 },
                 onLongPress = { actionNote = it },
                 onEdit = {
@@ -330,8 +433,8 @@ fun MindNoteApp(
                 searchQuery = searchQuery,
                 onSearchQueryChange = viewModel::setSearchQuery,
                 onOpen = {
-                    editorNote = it
-                    editorVisible = true
+                    openedNote = it
+                    viewModel.openNote(it.id)
                 },
                 onLongPress = { actionNote = it },
                 onEdit = {
@@ -374,6 +477,49 @@ fun MindNoteApp(
                 scope.launch { addNoteFocusRequester.requestFocus() }
             }
         )
+    }
+
+    if (addLineVisible) {
+        LineEditorDialog(
+            line = null,
+            onDismiss = { addLineVisible = false },
+            onSave = { text ->
+                openedNote?.let { viewModel.addLine(it.id, text) }
+                addLineVisible = false
+            }
+        )
+    }
+
+    lineEditor?.let { line ->
+        LineEditorDialog(
+            line = line,
+            onDismiss = { lineEditor = null },
+            onSave = { text ->
+                viewModel.updateLine(line, text)
+                lineEditor = null
+            }
+        )
+    }
+
+    selectedLineId?.let { lineId ->
+        activeLines.firstOrNull { it.id == lineId }?.let { line ->
+            LineDetailDialog(
+                line = line,
+                position = activeLines.indexOfFirst { it.id == lineId } + 1,
+                total = activeLines.size,
+                onDismiss = { selectedLineId = null },
+                onEdit = {
+                    selectedLineId = null
+                    lineEditor = line
+                },
+                onShare = { viewModel.shareLine(context, line) },
+                onImage = {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(context.getString(R.string.image_coming_next))
+                    }
+                }
+            )
+        }
     }
 
     actionNote?.let { note ->
@@ -650,6 +796,7 @@ private fun NotesScreen(
                     if (searchQuery.isBlank()) stringResource(R.string.empty_notes_hint) else null
                 )
             }
+
         }
         return
     }
@@ -680,6 +827,159 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun NoteLinesScreen(
+    note: Note,
+    lines: List<NoteLine>,
+    selectedIds: Set<Long>,
+    onOpen: (NoteLine) -> Unit,
+    onEdit: (NoteLine) -> Unit,
+    onDelete: (NoteLine) -> Unit,
+    onMoveUp: (NoteLine) -> Unit,
+    onMoveDown: (NoteLine) -> Unit,
+    onShare: (NoteLine) -> Unit,
+    onToggleSelected: (NoteLine) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                note.title.ifBlank { stringResource(R.string.untitled_note) },
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        items(lines, key = NoteLine::id) { line ->
+            NoteLineCard(
+                line = line,
+                total = lines.size,
+                selected = line.id in selectedIds,
+                onOpen = onOpen,
+                onEdit = onEdit,
+                onDelete = onDelete,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onShare = onShare,
+                onToggleSelected = onToggleSelected
+            )
+        }
+        item { Spacer(Modifier.height(80.dp)) }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoteLineCard(
+    line: NoteLine,
+    total: Int,
+    selected: Boolean,
+    onOpen: (NoteLine) -> Unit,
+    onEdit: (NoteLine) -> Unit,
+    onDelete: (NoteLine) -> Unit,
+    onMoveUp: (NoteLine) -> Unit,
+    onMoveDown: (NoteLine) -> Unit,
+    onShare: (NoteLine) -> Unit,
+    onToggleSelected: (NoteLine) -> Unit
+) {
+    val edit = stringResource(R.string.edit_line)
+    val delete = stringResource(R.string.delete_line)
+    val up = stringResource(R.string.move_line_up)
+    val down = stringResource(R.string.move_line_down)
+    val share = stringResource(R.string.share_line)
+    val image = stringResource(R.string.add_change_image)
+    val select = stringResource(R.string.select_line)
+    val plainDescription = stringResource(
+        R.string.line_accessibility_plain,
+        line.position + 1,
+        total,
+        line.text.ifBlank { stringResource(R.string.empty_line) }
+    )
+    val description = stringResource(
+        R.string.line_accessibility,
+        line.position + 1,
+        total,
+        line.text.ifBlank { stringResource(R.string.empty_line) },
+        line.imageDescription?.takeIf(String::isNotBlank)
+            ?: stringResource(R.string.image_without_description)
+    )
+    val selectedState = stringResource(
+        if (selected) R.string.line_selected else R.string.line_not_selected
+    )
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = { onOpen(line) },
+                onLongClick = { onToggleSelected(line) }
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (line.imageFile != null) description else plainDescription
+                stateDescription = selectedState
+                customActions = listOf(
+                    CustomAccessibilityAction(edit) { onEdit(line); true },
+                    CustomAccessibilityAction(delete) { onDelete(line); true },
+                    CustomAccessibilityAction(up) { onMoveUp(line); true },
+                    CustomAccessibilityAction(down) { onMoveDown(line); true },
+                    CustomAccessibilityAction(share) { onShare(line); true },
+                    CustomAccessibilityAction(image) { onOpen(line); true },
+                    CustomAccessibilityAction(select) { onToggleSelected(line); true }
+                )
+                role = Role.Button
+            }
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                line.text.ifBlank { stringResource(R.string.empty_line) },
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Text(
+                stringResource(R.string.line_position, line.position + 1, total),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit
+) {
+    NavigationBar {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                pluralStringResource(R.plurals.selected_lines_count, count, count),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            Row {
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_selected))
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.delete_selected))
+                }
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cancel_selection))
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1074,6 +1374,91 @@ private fun NoteActionSheet(
         )
         Spacer(Modifier.height(24.dp))
     }
+}
+
+@Composable
+private fun LineEditorDialog(
+    line: NoteLine?,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var text by rememberSaveable { mutableStateOf(line?.text.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(
+                    if (line == null) R.string.add_line else R.string.edit_line
+                )
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(NoteJson.MAX_CONTENT_LENGTH) },
+                label = { Text(stringResource(R.string.line_text)) },
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onSave(text) }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun LineDetailDialog(
+    line: NoteLine,
+    position: Int,
+    total: Int,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+    onImage: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.AutoMirrored.Filled.Note, contentDescription = null) },
+        title = { Text(stringResource(R.string.line_detail_title, position, total)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(line.text.ifBlank { stringResource(R.string.empty_line) })
+                if (line.imageFile != null) {
+                    Text(
+                        line.imageDescription?.takeIf(String::isNotBlank)
+                            ?: stringResource(R.string.image_without_description),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onEdit) {
+                Text(stringResource(R.string.edit_line))
+            }
+        },
+        dismissButton = {
+            Row {
+                IconButton(onClick = onImage) {
+                    Icon(Icons.Default.Image, contentDescription = stringResource(R.string.add_change_image))
+                }
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_line))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.dismiss))
+                }
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

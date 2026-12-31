@@ -2,6 +2,7 @@ package com.mindnote.app.ui
 
 import android.content.Context
 import android.net.Uri
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,6 +61,16 @@ class MindNoteViewModel(
     val message: StateFlow<UiMessage?> = _message.asStateFlow()
     private val _preparedImport = MutableStateFlow<List<NoteImport>?>(null)
     val preparedImport: StateFlow<List<NoteImport>?> = _preparedImport.asStateFlow()
+    private val _activeNoteId = MutableStateFlow<Long?>(null)
+    val activeLines: StateFlow<List<NoteLine>> = _activeNoteId
+        .flatMapLatest { noteId ->
+            noteId?.let(repository::observeLines) ?: emptyFlow()
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList()
+        )
 
     fun save(note: Note, content: String) {
         viewModelScope.launch {
@@ -112,6 +124,82 @@ class MindNoteViewModel(
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun openNote(noteId: Long) {
+        _activeNoteId.value = noteId
+    }
+
+    fun closeNote() {
+        _activeNoteId.value = null
+    }
+
+    fun addLine(noteId: Long, text: String) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val nextPosition = repository.linesFor(noteId).size
+            repository.saveLine(
+                NoteLine(
+                    noteId = noteId,
+                    position = nextPosition,
+                    text = text,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            _message.value = UiMessage.SAVED
+        }
+    }
+
+    fun updateLine(line: NoteLine, text: String) {
+        viewModelScope.launch {
+            repository.saveLine(
+                line.copy(text = text, updatedAt = System.currentTimeMillis())
+            )
+            _message.value = UiMessage.SAVED
+        }
+    }
+
+    fun deleteLine(line: NoteLine) {
+        viewModelScope.launch {
+            val remaining = repository.linesFor(line.noteId).filterNot { it.id == line.id }
+            repository.deleteLine(line)
+            if (remaining.isNotEmpty()) {
+                repository.reorderLines(line.noteId, remaining.map(NoteLine::id))
+            } else {
+                repository.saveLine(
+                    NoteLine(
+                        noteId = line.noteId,
+                        position = 0,
+                        text = "",
+                        createdAt = System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            _message.value = UiMessage.DELETED
+        }
+    }
+
+    fun moveLine(line: NoteLine, delta: Int) {
+        viewModelScope.launch {
+            val ordered = repository.linesFor(line.noteId).map(NoteLine::id).toMutableList()
+            val oldIndex = ordered.indexOf(line.id)
+            val newIndex = (oldIndex + delta).coerceIn(0, ordered.lastIndex)
+            if (oldIndex >= 0 && oldIndex != newIndex) {
+                ordered.removeAt(oldIndex)
+                ordered.add(newIndex, line.id)
+                repository.reorderLines(line.noteId, ordered)
+            }
+        }
+    }
+
+    fun shareLine(context: Context, line: NoteLine) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, line.text)
+        }
+        context.startActivity(Intent.createChooser(intent, line.text.take(40)))
     }
 
     suspend fun prepareImport(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
