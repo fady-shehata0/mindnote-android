@@ -93,6 +93,8 @@
     <string name="image_description_help">يقرأ قارئ الشاشة هذا الوصف حتى يعرف المستخدم الكفيف محتوى الصورة.</string>
     <string name="image_description">وصف الصورة</string>
     <string name="without_description">بدون وصف</string>
+    <string name="export_images_notice_title">الصور لا تُصدّر</string>
+    <string name="export_images_notice">يتضمن الملف نص السطر ووصف الصورة وعلامة وجودها. لا تتضمن نسخة MindNote 1.2.0 ملفات الصور نفسها.</string>
     <string name="edit_image_description">تعديل وصف الصورة</string>
     <string name="delete_image">حذف الصورة</string>
     <string name="about_description">MindNote تطبيق بسيط وسهل الوصول للملاحظات والتنبيهات. تبقى ملاحظاتك على جهازك إلا إذا اخترت مشاركتها أو تصديرها.</string>

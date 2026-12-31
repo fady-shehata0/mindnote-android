@@ -93,6 +93,8 @@
     <string name="image_description_help">The description is read by screen readers and lets blind users understand the image.</string>
     <string name="image_description">Image description</string>
     <string name="without_description">Without description</string>
+    <string name="export_images_notice_title">Images are not exported</string>
+    <string name="export_images_notice">The export includes line text, image descriptions, and an indicator that an image existed. Image files themselves are not included in MindNote 1.2.0.</string>
     <string name="edit_image_description">Edit image description</string>
     <string name="delete_image">Delete image</string>
     <string name="about_description">MindNote is a focused, accessible note and reminder app. Your notes stay on your device unless you choose to share or export them.</string>

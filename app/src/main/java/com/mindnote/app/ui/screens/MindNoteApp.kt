@@ -189,6 +189,7 @@ fun MindNoteApp(
     var menuOpen by remember { mutableStateOf(false) }
     var languageOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var exportWarningOpen by remember { mutableStateOf(false) }
     var openedNote by remember { mutableStateOf<Note?>(null) }
     var selectedLineId by remember { mutableStateOf<Long?>(null) }
     var imageDescriptionLine by remember { mutableStateOf<NoteLine?>(null) }
@@ -475,7 +476,7 @@ fun MindNoteApp(
                 onThemeSelected = viewModel::setTheme,
                 onLanguageSelected = onLanguageSelected,
                 onImport = onImport,
-                onExport = onExport,
+                onExport = { exportWarningOpen = true },
                 onRequestNotifications = onRequestNotifications,
                 onRequestExactAlarms = onRequestExactAlarms,
                 onOpenBatterySettings = onOpenBatterySettings,
@@ -654,6 +655,25 @@ fun MindNoteApp(
                     onConsumeImport()
                 }) {
                     Text(stringResource(R.string.cancel))
+                }
+
+                if (exportWarningOpen) {
+                    AlertDialog(
+                        onDismissRequest = { exportWarningOpen = false },
+                        title = { Text(stringResource(R.string.export_images_notice_title)) },
+                        text = { Text(stringResource(R.string.export_images_notice)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                exportWarningOpen = false
+                                onExport()
+                            }) { Text(stringResource(R.string.export_notes)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { exportWarningOpen = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        }
+                    )
                 }
             }
         )
