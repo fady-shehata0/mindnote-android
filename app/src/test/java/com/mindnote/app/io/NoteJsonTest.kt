@@ -34,10 +34,9 @@ class NoteJsonTest {
         NoteJson.decode("""{"format":"other","version":1,"notes":[]}""", now = 100)
     }
 
-    @Test
-    fun `decode bounds user supplied content`() {
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects oversized title`() {
         val title = "t".repeat(NoteJson.MAX_TITLE_LENGTH + 10)
-        val content = "c".repeat(NoteJson.MAX_CONTENT_LENGTH + 10)
         val json = """
             {
               "format":"mindnote",
@@ -45,18 +44,23 @@ class NoteJsonTest {
               "notes":[
                 {
                   "title":"$title",
-                  "content":"$content",
+                  "content":"short",
                   "isScheduled":false
                 }
               ]
             }
         """.trimIndent()
 
-        val decoded = NoteJson.decode(json, now = 100).single()
+        NoteJson.decode(json, now = 100)
+    }
 
-        assertEquals(NoteJson.MAX_TITLE_LENGTH, decoded.title.length)
-        assertEquals(NoteJson.MAX_CONTENT_LENGTH, decoded.content.length)
-        assertFalse(decoded.isScheduled)
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode rejects oversized content`() {
+        val content = "c".repeat(NoteJson.MAX_CONTENT_LENGTH + 10)
+        NoteJson.decode(
+            """{"format":"mindnote","version":1,"notes":[{"title":"short","content":"$content"}]}""",
+            now = 100
+        )
     }
 
     @Test

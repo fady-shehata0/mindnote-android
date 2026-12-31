@@ -51,8 +51,14 @@ object NoteJson {
         return buildList {
             for (index in 0 until array.length()) {
                 val value = array.getJSONObject(index)
-                val title = value.getString("title").take(MAX_TITLE_LENGTH)
-                val content = value.getString("content").take(MAX_CONTENT_LENGTH)
+                val title = value.getString("title")
+                val content = value.getString("content")
+                require(title.length <= MAX_TITLE_LENGTH) {
+                    "Note ${index + 1} title exceeds $MAX_TITLE_LENGTH characters"
+                }
+                require(content.length <= MAX_CONTENT_LENGTH) {
+                    "Note ${index + 1} content exceeds $MAX_CONTENT_LENGTH characters"
+                }
                 require(title.isNotBlank() || content.isNotBlank()) { "Empty note" }
                 val createdAt = value.optLong("createdAt", now).coerceAtLeast(0)
                 val updatedAt = value.optLong("updatedAt", createdAt).coerceAtLeast(createdAt)
