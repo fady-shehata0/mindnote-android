@@ -182,4 +182,50 @@ class NoteJsonTest {
         assertEquals(0, decoded.note.createdAt)
         assertEquals(0, decoded.note.updatedAt)
     }
+
+    @Test
+    fun `decode schema two splits legacy content into ordered lines`() {
+        val decoded = NoteJson.decode(
+            """{"format":"mindnote","schema_version":2,"notes":[{"title":"Legacy","content":"one\n\ntwo"}]}""",
+            now = 100
+        ).single()
+
+        assertEquals(listOf("one", "", "two"), decoded.lines.map { it.text })
+        assertEquals(listOf(0, 1, 2), decoded.lines.map { it.position })
+    }
+
+    @Test
+    fun `decode schema three preserves image description metadata`() {
+        val decoded = NoteJson.decode(
+            """{"format":"mindnote","schema_version":3,"notes":[{"title":"Image","lines":[{"position":0,"text":"Photo","imageDescription":"A green tree","hadImage":true}]}]}""",
+            now = 100
+        ).single()
+
+        assertEquals("A green tree", decoded.lines.single().imageDescription)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode schema three rejects missing lines`() {
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":3,"notes":[{"title":"Missing"}]}""",
+            now = 100
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode schema three rejects noncontiguous positions`() {
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":3,"notes":[{"title":"Gap","lines":[{"position":0,"text":"a"},{"position":2,"text":"b"}]}]}""",
+            now = 100
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `decode schema three rejects oversized line text`() {
+        val text = "x".repeat(NoteJson.MAX_CONTENT_LENGTH + 1)
+        NoteJson.decode(
+            """{"format":"mindnote","schema_version":3,"notes":[{"title":"Large","lines":[{"position":0,"text":"$text"}]}]}""",
+            now = 100
+        )
+    }
 }

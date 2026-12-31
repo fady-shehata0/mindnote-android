@@ -2,7 +2,11 @@ package com.mindnote.app.data
 
 object LegacyNoteText {
     fun toLines(content: String): List<String> {
-        val lines = content.split('\n').toMutableList()
+        val lines = content
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .split('\n')
+            .toMutableList()
         while (lines.size > 1 && lines.first().isBlank()) {
             lines.removeAt(0)
         }
