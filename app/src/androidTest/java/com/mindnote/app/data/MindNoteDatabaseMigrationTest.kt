@@ -60,7 +60,9 @@ class MindNoteDatabaseMigrationTest {
                     isScheduled, scheduledAt, scheduledZoneId,
                     reminderDelivered, isPinned
                 ) VALUES (
-                    7, 'Lines', 'first\n\nmiddle\nlast', 10, 20,
+                    7, 'Lines',
+                    'first' || char(10) || char(10) || 'middle' || char(10) || 'last',
+                    10, 20,
                     1, 100, 'UTC', 0, 1
                 )
                 """.trimIndent()
